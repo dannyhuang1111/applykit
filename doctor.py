@@ -14,8 +14,9 @@ import sys
 from pathlib import Path
 
 HOME = Path.home()
-CONFIG_DIR = HOME / ".applykit"
-PROFILE = CONFIG_DIR / "profile.yaml"
+# 跟 applykit_profile 用同一個資料目錄來源，才不會安裝器裝在一處、檢查看另一處
+CONFIG_DIR = Path(os.environ.get("APPLYKIT_DIR") or (HOME / ".applykit"))
+PROFILE = Path(os.environ.get("APPLYKIT_PROFILE") or (CONFIG_DIR / "profile.yaml"))
 KEYCHAIN_SERVICE = "applykit"
 
 OK, WARN, FAIL = "✅", "⚠️ ", "❌"
@@ -105,7 +106,7 @@ REQUIRED = [
     ("documents", "resume"),
 ]
 if not PROFILE.exists():
-    check("個人檔案", FAIL, f"找不到 {PROFILE}", "python3 setup.py")
+    check("個人檔案", FAIL, f"找不到 {PROFILE}", "./applykit setup")
 else:
     try:
         import yaml
@@ -114,7 +115,7 @@ else:
                    if not str((prof.get(a) or {}).get(b) or "").strip()]
         if missing:
             check("個人檔案", FAIL, f"缺 {len(missing)} 個必填欄位：" + "、".join(missing[:6])
-                  + ("…" if len(missing) > 6 else ""), f"編輯 {PROFILE} 或重跑 setup.py")
+                  + ("…" if len(missing) > 6 else ""), f"編輯 {PROFILE} 或重跑 ./applykit setup")
         else:
             check("個人檔案", OK, f"{len(REQUIRED)} 個必填欄位齊全")
 
@@ -169,4 +170,4 @@ nw = sum(1 for r in results if r[1] == WARN)
 if nf:
     print(f"  {nf} 項要處理才能開始，{nw} 項建議處理。")
     sys.exit(1)
-print(f"  都過了{f'（{nw} 項建議處理）' if nw else ''}。可以跑 python3 scan.py --dry-run 試一次。")
+print(f"  都過了{f'（{nw} 項建議處理）' if nw else ''}。可以跑 ./applykit scan --dry-run 試一次。")

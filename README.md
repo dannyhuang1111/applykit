@@ -35,24 +35,36 @@ Student Pass？Employment Pass？公民？需不需要雇主協辦？
 
 ## 電腦上要裝的
 
+只要有 Python 3.10 以上，剩下的交給安裝器。
+
 ### macOS
 
+在 Finder 裡**雙擊 `install.command`**，或在終端機執行：
+
 ```bash
-brew install python@3.12
-pip3 install pyyaml playwright beautifulsoup4
-playwright install chromium
+./install.sh
 ```
+
+它會建立一個獨立的 Python 環境（`~/.applykit/venv`），裝好相依、下載瀏覽器核心、
+產生 `./applykit` 啟動器，然後帶你建立個人檔案。不會汙染系統 Python，也不會跟 conda 打架。
+
+沒有 Python 的話它會告訴你去哪裝：[python.org 下載](https://www.python.org/downloads/)
+最簡單，有 Homebrew 的話 `brew install python@3.12` 也行。
 
 鑰匙圈是系統內建的，不用裝。
 
 ### Windows
 
-從 [python.org](https://www.python.org/downloads/) 裝 Python 3.10 以上（安裝時勾選 Add to PATH），然後：
+目前安裝器是 bash 腳本，請在 **WSL** 或 **Git Bash** 裡跑 `./install.sh`。
+原生 PowerShell 版還沒做。
+
+### Linux
 
 ```bash
-pip install pyyaml playwright beautifulsoup4 keyring
-playwright install chromium
+./install.sh
 ```
+
+Debian/Ubuntu 可能要先 `sudo apt install python3-venv`，安裝器會提示。
 
 ### 選配：本地評分模型
 
@@ -69,7 +81,7 @@ ollama pull qwen3:8b     # 約 5GB
 ## 三步開始
 
 ```bash
-python3 setup.py
+./applykit setup
 ```
 
 問二三十個問題，建立你的個人檔案。答案存在 `~/.applykit/profile.yaml`，
@@ -77,13 +89,13 @@ python3 setup.py
 任何時候可以重跑來修改，按 Enter 保留原值。
 
 ```bash
-python3 doctor.py
+./applykit doctor
 ```
 
 檢查環境。每一項失敗都會告訴你缺什麼、怎麼補，不是只印個 FAIL。
 
 ```bash
-python3 scan.py --dry-run
+./applykit scan --dry-run
 ```
 
 跑一次巡查但**不送出任何申請**，只列出它會投哪些職缺、評分多少、為什麼。
@@ -197,7 +209,7 @@ python3 scan.py --dry-run
 
 **還不能跑的：投遞本身。** 管線的六支檔案已經搬進來、個資抽離、語法與
 依賴都通了，但還沒有串成單一入口，所以 README 上面寫的
-`python3 scan.py --dry-run` 這個指令目前還不存在。
+`./applykit scan --dry-run` 這個指令目前還不存在。
 
 另外三件待處理：
 

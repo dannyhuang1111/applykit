@@ -13,3 +13,6 @@ __pycache__/
 # 使用者資料目錄不該出現在 repo 裡
 .applykit/
 debug/
+
+# 由 install.sh 產生的啟動器
+applykit

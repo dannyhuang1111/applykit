@@ -1,0 +1,6 @@
+pyyaml>=6.0
+playwright>=1.40
+beautifulsoup4>=4.12
+requests>=2.31
+# Windows 與 Linux 的鑰匙圈存取；macOS 用系統內建的 security 指令，不需要
+keyring>=24.0; sys_platform != "darwin"
