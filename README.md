@@ -157,6 +157,7 @@ python3 scan.py --dry-run
 
 ## 檔案
 
+### 設定層
 | 檔案 | 作用 |
 |---|---|
 | `setup.py` | 建立個人檔案的互動式嚮導 |
@@ -164,3 +165,43 @@ python3 scan.py --dry-run
 | `applykit_profile.py` | 個人檔案載入層，管線只跟這支說話 |
 | `secrets_store.py` | 憑證存取，一律走系統鑰匙圈 |
 | `profile.example.yaml` | 個人檔案的完整欄位說明 |
+
+### 管線
+| 檔案 | 作用 |
+|---|---|
+| `local_fast_scan.py` | 巡查職缺並用本地模型評分 |
+| `form_harness.py` | 表單抽象層與送出前的不變量檢查 |
+| `answer_facts.py` | 表單題目的答案規則 |
+| `shared_apply_core.py` | 兩種投遞通道共用的核心 |
+| `playwright_direct_apply.py` | LinkedIn 一鍵投遞 |
+| `external_apply_agent.py` | 公司自家 ATS 投遞 |
+| `local_mail_tracker.py` | 讀信判斷哪一筆有回應 |
+| `gmail_verifier.py` | 投遞結果的信件驗證 |
+| `chrome_search.py` / `db_manager.py` | 搜尋與本機資料庫 |
+
+### 工具
+| 檔案 | 作用 |
+|---|---|
+| `tools/pii_gate.py` | 個資閘門，綁成 pre-commit hook |
+| `tools/port.py` | 從舊管線搬移並替換個人資料 |
+
+佔位模組：`langfuse_tracer.py` 與 `vanda_model_bridge.py` 都是 no-op，
+不連任何外部服務。要接自己的觀測後端或本地模型就改這兩支。
+
+---
+
+## 目前狀態
+
+能跑的：`setup.py`、`doctor.py`、`applykit_profile.py`、`secrets_store.py`、
+`tools/pii_gate.py`。這幾支都實測過。
+
+**還不能跑的：投遞本身。** 管線的六支檔案已經搬進來、個資抽離、語法與
+依賴都通了，但還沒有串成單一入口，所以 README 上面寫的
+`python3 scan.py --dry-run` 這個指令目前還不存在。
+
+另外三件待處理：
+
+- 答題規則裡仍有針對新加坡的假設（工作許可題型、薪資區間、學制），
+  非新加坡使用者會答出錯誤答案
+- 開放式問答仍硬綁 Claude Code CLI，每個使用者要自己的額度
+- 排程只有 macOS 的 launchd 版本
