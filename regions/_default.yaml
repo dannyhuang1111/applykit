@@ -1,0 +1,187 @@
+code: "_default"
+name: "Default (Region-Agnostic)"
+is_default: true
+
+# 不假設特定國家電話國碼；只使用 profile 的電話國碼，未填則回 ASK_USER
+default_phone_code: null
+phone_country_keywords: []
+
+# 預設不做任何地區專屬身分假設（不假設 Student Pass、不假設 Non-PR）
+work_authorization:
+  pass_types: []
+  non_citizen_fallback_patterns: []
+
+salary:
+  currency: null
+  currency_symbols: []
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "月薪"
+    - "薪資"
+    - "津貼"
+    - "待遇"
+
+education:
+  school_aliases: {}
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "associate"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
+
+# 當 is_default 為 True（未設定地區或未知地區退回 _default）時，
+# 遇到以下地區專屬題目一律回傳 ASK_USER，絕不猜答案
+region_specific_patterns:
+  nric_fin:
+    question_patterns:
+      - "\\bnric\\b"
+      - "\\bfin\\s*(?:number|no\\.?|#)\\b"
+      - "\\bfin\\b"
+      - "unique identification number"
+      - "identification number"
+      - "identity number"
+      - "national id"
+      - "government id"
+      - "證件號碼"
+      - "证件号码"
+      - "唯一識別號碼"
+      - "唯一识别号码"
+      - "居留證號碼"
+      - "身分證字號"
+    option_patterns:
+      - "\\bnric\\b"
+      - "\\bfin\\b"
+    exclude_patterns:
+      - "name as per"
+      - "as per nric"
+      - "as per fin"
+      - "passport"
+      - "護照"
+      - "student id"
+      - "matric"
+      - "employee id"
+      - "job id"
+      - "tax"
+      - "bank"
+      - "apple id"
+      - "user id"
+
+  sc_pr:
+    question_patterns:
+      - "\\bsingapore\\s*citizen"
+      - "\\bsingapore\\s*pr\\b"
+      - "\\bsingapore\\s+permanent\\s+resident"
+      - "\\bsc\\s*/\\s*pr\\b"
+      - "\\bspr\\b"
+      - "\\bsingaporean\\b"
+      - "新加坡公民"
+      - "新加坡永久居民"
+      - "citizen(?:ship)?\\s*(?:or|/|&)\\s*(?:pr|permanent resident)"
+    option_patterns:
+      - "\\bsingapore\\s*citizen\\b"
+      - "\\bsingapore\\s*pr\\b"
+      - "\\bsc\\s*/\\s*pr\\b"
+      - "\\bspr\\b"
+
+  mom_passes:
+    question_patterns:
+      - "student'?s?\\s+pass"
+      - "\\bministry of manpower\\b"
+      - "\\bmom\\b"
+      - "\\bemployment pass\\b"
+      - "\\bs\\s+pass\\b"
+      - "\\bltvp\\+?\\b"
+      - "long[- ]term visit pass"
+      - "training employment pass"
+      - "work holiday pass"
+      - "dependant'?s?\\s+pass"
+      - "dependent'?s?\\s+pass"
+      - "letter of consent"
+      - "\\bwork pass\\b"
+      - "就業準證"
+      - "工作準證"
+    option_patterns:
+      - "student'?s?\\s+pass"
+      - "\\bemployment pass\\b"
+      - "\\bs\\s+pass\\b"
+      - "\\bltvp\\+?\\b"
+      - "long[- ]term visit pass"
+      - "training employment pass"
+      - "work holiday pass"
+      - "dependant'?s?\\s+pass"
+      - "dependent'?s?\\s+pass"
+    exclude_patterns:
+      - "\\bmother\\b"
+      - "\\bparent\\b"
+      - "\\bemergency contact\\b"
+
+  cpf:
+    question_patterns:
+      - "\\bcpf\\b"
+      - "central provident fund"
+      - "公積金"
+    option_patterns:
+      - "\\bcpf\\b"
+      - "central provident fund"
+
+  national_service:
+    question_patterns:
+      - "national service"
+      - "\\bnsmen?\\b"
+      - "\\bns\\s*(?:status|liability|completion|completed|exempt|ord|service)\\b"
+      - "\\b(?:completed|complete|served|serve|liable for|exempt(?:ed)? from)\\s+ns\\b"
+      - "^\\s*ns\\s*$"
+    option_patterns:
+      - "national service"
+      - "\\bnsmen?\\b"
+      - "\\bcompleted ns\\b"
+
+  sg_education:
+    question_patterns:
+      - "\\bpolytechnic\\b"
+      - "\\binstitute of technical education\\b"
+      - "(?-i:\\bITE\\b)"
+      - "\\bgce\\b"
+      - "\\bo[- ]?levels?\\b"
+      - "\\ba[- ]?levels?\\b"
+      - "\\bn[- ]?levels?\\b"
+      - "\\bpsle\\b"
+    option_patterns:
+      - "\\bpolytechnic\\b"
+      - "\\binstitute of technical education\\b"
+      - "(?-i:\\bITE\\b)"
+      - "\\bgce\\b"
+      - "\\bo[- ]?levels?\\b"
+      - "\\ba[- ]?levels?\\b"
+      - "\\bn[- ]?levels?\\b"
+      - "\\bpsle\\b"
+
+  sgd_salary:
+    question_patterns:
+      - "\\bsgd\\b"
+      - "(?:^|[^a-z])s\\$\\s*\\d*"
+      - "\\bsg\\$"
+      - "singapore dollars?"
+      - "新幣|新加坡元"
+    option_patterns:
+      - "\\bsgd\\b"
+      - "(?:^|[^a-z])s\\$\\s*\\d"
+      - "\\bsg\\$\\s*\\d"
