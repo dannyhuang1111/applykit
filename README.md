@@ -181,12 +181,14 @@ ollama pull qwen3:8b     # 約 5GB
 ### 管線
 | 檔案 | 作用 |
 |---|---|
+| `scan.py` | **單一入口**：巡查、評分、路由、派送 |
 | `local_fast_scan.py` | 巡查職缺並用本地模型評分 |
 | `form_harness.py` | 表單抽象層與送出前的不變量檢查 |
 | `answer_facts.py` | 表單題目的答案規則 |
 | `shared_apply_core.py` | 兩種投遞通道共用的核心 |
 | `playwright_direct_apply.py` | LinkedIn 一鍵投遞 |
 | `external_apply_agent.py` | 公司自家 ATS 投遞 |
+| `tracker.py` | 投遞狀態機與 CLI |
 | `local_mail_tracker.py` | 讀信判斷哪一筆有回應 |
 | `gmail_verifier.py` | 投遞結果的信件驗證 |
 | `chrome_search.py` / `db_manager.py` | 搜尋與本機資料庫 |
@@ -196,6 +198,8 @@ ollama pull qwen3:8b     # 約 5GB
 |---|---|
 | `tools/pii_gate.py` | 個資閘門，綁成 pre-commit hook |
 | `tools/port.py` | 從舊管線搬移並替換個人資料 |
+| `regions/*.yaml` | 各地區的答題規則，`_default.yaml` 是保守退路 |
+| `answerers/` | 開放式問答的可抽換後端：Claude CLI、Ollama、純規則 |
 
 佔位模組：`langfuse_tracer.py` 與 `vanda_model_bridge.py` 都是 no-op，
 不連任何外部服務。要接自己的觀測後端或本地模型就改這兩支。
@@ -204,16 +208,19 @@ ollama pull qwen3:8b     # 約 5GB
 
 ## 目前狀態
 
-能跑的：`setup.py`、`doctor.py`、`applykit_profile.py`、`secrets_store.py`、
-`tools/pii_gate.py`。這幾支都實測過。
+整條鏈實測跑通過一次：在一份全新的個人檔案下，`setup` → `doctor` →
+`scan --dry-run` 走完，巡查抓到職缺、本地模型評了分、通道路由選了外部 ATS、
+列出會投的三筆，而且沒有建立 `state.json`。74 個離線測試全過，個資閘門乾淨。
 
-**還不能跑的：投遞本身。** 管線的六支檔案已經搬進來、個資抽離、語法與
-依賴都通了，但還沒有串成單一入口，所以 README 上面寫的
-`./applykit scan --dry-run` 這個指令目前還不存在。
+`--dry-run` 的保證是程式層面的，不是靠自律：`dispatch_apply()` 第一行就在
+`dry_run` 時直接回傳，連投遞模組的 `import` 都不會執行，所以瀏覽器沒有機會被啟動。
 
-另外三件待處理：
+證件號碼那一欄永遠回傳 `ASK_USER`，三個獨立位置都擋。遇到要填證件號的表單，
+它停下來讓你自己填，不會猜、也不會從個人檔案裡讀——因為那裡根本不存。
 
-- 答題規則裡仍有針對新加坡的假設（工作許可題型、薪資區間、學制），
-  非新加坡使用者會答出錯誤答案
-- 開放式問答仍硬綁 Claude Code CLI，每個使用者要自己的額度
-- 排程只有 macOS 的 launchd 版本
+還沒做的：
+
+- 排程只有 macOS 的 launchd 版本，Windows 要自己設工作排程器
+- Windows 安裝器只有手動步驟，沒有 PowerShell 版
+- 答題規則的地區包目前只有 `regions/sg.yaml`，其他地區退回 `_default.yaml`，
+  地區專屬題目會回 `ASK_USER` 讓你自己答
