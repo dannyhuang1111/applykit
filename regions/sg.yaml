@@ -1,0 +1,230 @@
+code: "sg"
+name: "Singapore"
+is_default: false
+
+# 僅在 profile 未填電話國碼時才使用地區預設
+default_phone_code: "+65"
+phone_country_keywords:
+  - "singapore"
+  - "+65"
+  - "+ 65"
+
+work_authorization:
+  pass_types:
+    - id: "student_pass"
+      label: "Student Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "student'?s?\\s*pass"
+        - "\\bstp\\b"
+      option_patterns:
+        - "student'?s?\\s*pass"
+        - "\\bstp\\b"
+
+    - id: "employment_pass"
+      label: "Employment Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "\\bemployment\\s*pass\\b"
+        - "\\bep\\b"
+      option_patterns:
+        - "\\bemployment\\s*pass\\b"
+        - "^\\W*ep\\b|\\bep\\s*/"
+
+    - id: "s_pass"
+      label: "S Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "\\bs\\s*pass\\b"
+        - "\\bs-pass\\b"
+      option_patterns:
+        - "\\bs\\s*pass\\b"
+        - "\\bs-pass\\b"
+
+    - id: "work_permit"
+      label: "Work Permit"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "\\bwork\\s*permit\\b"
+        - "\\bwp\\b"
+      option_patterns:
+        - "\\bwork\\s*permit\\b"
+
+    - id: "dependants_pass"
+      label: "Dependant's Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "depend[ae]nt'?s?\\s*pass"
+        - "\\bdp\\b"
+      option_patterns:
+        - "depend[ae]nt'?s?\\s*pass"
+
+    - id: "ltvp"
+      label: "Long-Term Visit Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "\\bltvp\\+?\\b"
+        - "long[- ]term\\s*visit\\s*pass"
+      option_patterns:
+        - "\\bltvp\\+?\\b"
+        - "long[- ]term\\s*visit\\s*pass"
+
+    - id: "training_employment_pass"
+      label: "Training Employment Pass"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_sg: true
+      profile_patterns:
+        - "training\\s*employment\\s*pass"
+        - "\\btep\\b"
+      option_patterns:
+        - "training\\s*employment\\s*pass"
+        - "\\btep\\b"
+
+    - id: "citizen"
+      label: "Singapore Citizen"
+      is_citizen: true
+      is_pr: false
+      is_citizen_or_pr: true
+      authorized_in_sg: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:singapore\\s+)?citizen\\b"
+      profile_patterns:
+        - "\\bsingapore\\s*citizen\\b"
+        - "\\bcitizen\\b"
+        - "\\bsc\\b"
+      option_patterns:
+        - "\\bsingapore\\s*citizen\\b"
+        - "^\\W*citizen\\b"
+        - "\\bsc\\s*/\\s*pr\\b"
+        - "^\\W*sc\\b"
+
+    - id: "pr"
+      label: "Permanent Resident"
+      is_citizen: false
+      is_pr: true
+      is_citizen_or_pr: true
+      authorized_in_sg: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:singapore\\s+)?(?:pr|permanent\\s+resident)\\b"
+        - "citizen\\s*/\\s*pr\\b"
+      profile_patterns:
+        - "permanent\\s+resident"
+        - "\\bsingapore\\s*pr\\b"
+        - "\\bspr\\b"
+        - "\\bpr\\b"
+      option_patterns:
+        - "permanent\\s+resident"
+        - "\\bsingapore\\s*pr\\b"
+        - "\\bsc\\s*/\\s*pr\\b"
+        - "\\bspr\\b"
+        - "^\\W*pr\\b"
+
+  non_citizen_fallback_patterns:
+    - "work\\s*pass"
+    - "pass\\s*holder"
+    - "foreigner"
+    - "non[- ]?(?:citizen|resident)"
+    - "^\\W*others?\\b"
+    - "\\bother\\b"
+
+salary:
+  currency: "SGD"
+  currency_symbols:
+    - "sgd"
+    - "s$"
+    - "sg$"
+    - "singapore dollar"
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "月薪"
+    - "薪資"
+    - "津貼"
+    - "待遇"
+  common_brackets:
+    - "< 1000"
+    - "1000 - 1500"
+    - "1500 - 2000"
+    - "2000+"
+
+education:
+  school_aliases:
+    nus:
+      - "national university of singapore"
+      - "nus"
+    ntu:
+      - "nanyang technological university"
+      - "ntu"
+    smu:
+      - "singapore management university"
+      - "smu"
+    sutd:
+      - "singapore university of technology and design"
+      - "sutd"
+    sit:
+      - "singapore institute of technology"
+      - "sit"
+    suss:
+      - "singapore university of social sciences"
+      - "suss"
+    np:
+      - "ngee ann polytechnic"
+      - "np"
+    sp:
+      - "singapore polytechnic"
+      - "sp"
+    tp:
+      - "temasek polytechnic"
+      - "tp"
+    nyp:
+      - "nanyang polytechnic"
+      - "nyp"
+    rp:
+      - "republic polytechnic"
+      - "rp"
+    sim:
+      - "singapore institute of management"
+      - "sim"
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "polytechnic"
+      - "associate"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
