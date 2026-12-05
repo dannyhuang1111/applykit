@@ -21,6 +21,8 @@ location:
   postal_code: ""
   country: ""
 
+region: sg                  # 地區規則檔（對應 regions/<region>.yaml；找不到或留空退回 _default）
+
 work_authorization:
   # 這組是新加坡實習最常被問、也最常被拿來篩掉人的題目。答錯比不答更糟。
   status: ""                # 例：Student Pass / Employment Pass / Citizen / PR
@@ -69,7 +71,15 @@ channels:
   # 根據 307 筆的資料，公司自家 ATS 的回應率是 LinkedIn 一鍵投遞的 1.6 倍。
   # 設 true 時，同一個職缺有兩種投遞方式會優先走外部網站。
 
+answering:
+  providers:                # 開放式問答依序嘗試的後端：claude_cli / ollama / rules_only
+    - ollama
+    - rules_only
+  ollama_model: "qwen3:8b"
+  ollama_url: "http://localhost:11434/api/generate"
+
 notifications:
+  webhook_url: ""           # 選配：事件通知 webhook（POST JSON），預設留空關閉
   telegram_bot_token_in_keychain: false   # setup.py 會問
   telegram_chat_id: ""
 

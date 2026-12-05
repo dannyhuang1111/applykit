@@ -105,6 +105,8 @@ def facts() -> dict:
         "學分實習": "Yes" if _b("availability", "credit_bearing") else "No",
 
         "期望月薪": f'{monthly} {comp.get("currency") or ""}'.strip() if monthly else "Negotiable",
+        "期望月薪數字": monthly,
+        "幣別": str(comp.get("currency") or "").strip(),
         "履歷檔案": os.path.expanduser(_g("documents", "resume")),
         "成績單檔案": os.path.expanduser(_g("documents", "transcript")),
     }
@@ -140,6 +142,38 @@ def search_config() -> dict:
         "daily_limit": int(s.get("daily_limit") or 20),
         "prefer_external_ats": bool((get_profile().get("channels") or {}).get("prefer_external_ats", True)),
     }
+
+
+def region(profile: dict | None = None) -> str:
+    """回傳使用者選擇的地區代碼（小寫），未設定時回 '_default'。"""
+    p = profile if profile is not None else get_profile()
+    val = str(p.get("region") or "").strip().lower()
+    return val or "_default"
+
+
+def answering_config(profile: dict | None = None) -> dict:
+    """開放式問答後端設定：providers 順序與 Ollama 連線參數。"""
+    p = profile if profile is not None else get_profile()
+    ans = p.get("answering") or {}
+    providers = ans.get("providers")
+    if not isinstance(providers, list) or not providers:
+        providers = ["ollama", "rules_only"]
+    return {
+        "providers": [str(x).strip() for x in providers if str(x).strip()],
+        "ollama_model": str(ans.get("ollama_model") or "qwen3:8b").strip(),
+        "ollama_url": str(ans.get("ollama_url") or "http://localhost:11434/api/generate").strip(),
+    }
+
+
+def webhook_url() -> str:
+    """選配通知 webhook URL；未設定或 profile 尚未建立時回空字串。"""
+    env_url = os.environ.get("APPLYKIT_WEBHOOK_URL", "").strip()
+    if env_url:
+        return env_url
+    try:
+        return str((get_profile().get("notifications") or {}).get("webhook_url") or "").strip()
+    except Exception:
+        return ""
 
 
 if __name__ == "__main__":
