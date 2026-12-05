@@ -731,22 +731,26 @@ def run_scan(
         if not use_api:
             try:
                 import chrome_search
-                chrome_jobs, status = chrome_search.scan(
-                    keywords,
-                    known,
-                    pages=pages,
-                    days=14,
-                    log=lambda m: print(m, flush=True),
-                )
-                print(f"[Chrome 搜尋] 狀態 {status}，新職缺 {len(chrome_jobs)} 個")
-                if status != "ok" and not chrome_jobs:
-                    print("[Chrome 搜尋] 不可用，改試公開 API")
+                if dry_run and not chrome_search.chrome_ready():
+                    print("[Chrome 搜尋] 專用 Chrome 未開啟，--dry-run 不自動啟動瀏覽器，改試公開 API")
                     use_api = True
                 else:
-                    for jid, c in chrome_jobs.items():
-                        entry = dict(c)
-                        entry.setdefault("jobId", str(jid))
-                        raw_candidates.append(entry)
+                    chrome_jobs, status = chrome_search.scan(
+                        keywords,
+                        known,
+                        pages=pages,
+                        days=14,
+                        log=lambda m: print(m, flush=True),
+                    )
+                    print(f"[Chrome 搜尋] 狀態 {status}，新職缺 {len(chrome_jobs)} 個")
+                    if status != "ok" and not chrome_jobs:
+                        print("[Chrome 搜尋] 不可用，改試公開 API")
+                        use_api = True
+                    else:
+                        for jid, c in chrome_jobs.items():
+                            entry = dict(c)
+                            entry.setdefault("jobId", str(jid))
+                            raw_candidates.append(entry)
             except Exception as e:
                 print(f"[Chrome 搜尋] 無法連線 ({e})，改試公開 API")
                 use_api = True
