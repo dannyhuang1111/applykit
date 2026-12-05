@@ -18,100 +18,117 @@
 import asyncio
 import datetime
 import json
+import os
 import re
+import shutil
 import subprocess
+import sys
 import time
-import urllib.request
 from pathlib import Path
 
-import answer_facts as af
-
 # ─── applykit：個人資料一律從使用者的個人檔案讀，不寫在原始碼裡 ───
-import shutil as _shutil_ak, sys as _sys_ak
-from pathlib import Path as _Path_ak
-_sys_ak.path.insert(0, str(_Path_ak(__file__).resolve().parent))
-from applykit_profile import facts as _facts_ak, ASK_USER, APPLYKIT_DIR  # noqa: E402,F401
-_F = _facts_ak()
-_PHONE_NATIONAL = "".join(c for c in _F["手機"] if c.isdigit())[-8:]
-_FULL_NAME = f'{_F["First name"]} {_F["Last name"]}'.strip()
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from answerers import AnswerResult, answer_question  # noqa: E402
+from answerers.base import try_import_answer_facts as _get_answer_facts  # noqa: E402
+from applykit_profile import ASK_USER, APPLYKIT_DIR, ProfileError, facts as _facts_ak  # noqa: E402,F401
+
+
+def _facts() -> dict:
+    """安全延遲讀取個人檔案事實表；尚未建立 profile.yaml 時回傳空 dict，不於 import 期炸出 ProfileError。"""
+    try:
+        return _facts_ak()
+    except (ProfileError, OSError):
+        return {}
+    except Exception:
+        return {}
+
+
+def _fact(key: str, default: str = "") -> str:
+    return str(_facts().get(key) or default)
+
+
+_F = _facts()
+_PHONE_NATIONAL = "".join(c for c in _fact("手機") if c.isdigit())[-8:]
+_FULL_NAME = f'{_fact("First name")} {_fact("Last name")}'.strip()
+
+STD_APPLY_EMAIL = _fact("Email")
+STD_APPLY_FIRST_NAME = _fact("First name")
+STD_APPLY_LAST_NAME = _fact("Last name")
+STD_APPLY_PASSWORD = ""
+STD_APPLY_PHONE = _fact("手機")
 # ──────────────────────────────────────────────────────────────
 
 
-BASE_DIR = Path(__file__).resolve().parent
-STATE_FILE = BASE_DIR / "state.json"
+STATE_FILE = APPLYKIT_DIR / "state.json"
 BATCH_INPUT_FILE = BASE_DIR / "batch-input.json"
-EXTERNAL_QUEUE_FILE = BASE_DIR / "external_queue.json"
-JOBS_TG_PY = BASE_DIR / "jobs_tg.py"
+EXTERNAL_QUEUE_FILE = APPLYKIT_DIR / "external_queue.json"
+JOBS_TG_PY = BASE_DIR / "tracker.py"
 PYTHON_BIN = sys.executable
-CLAUDE_BIN = (shutil.which("claude") or "")
-OLLAMA_API_URL = "http://localhost:11434/api/generate"
-OLLAMA_MODEL = "qwen3:8b"
 USER_DATA_DIR = str(APPLYKIT_DIR / "chrome")
-RESUME_PDF_PATH = _F["履歷檔案"]
-TRANSCRIPT_PDF_PATH = _F["成績單檔案"]
-EXPECTED_SALARY = _F["期望月薪"]
+RESUME_PDF_PATH = _fact("履歷檔案")
+TRANSCRIPT_PDF_PATH = _fact("成績單檔案")
+EXPECTED_SALARY = _fact("期望月薪")
+
+PENDING_USER_QUESTIONS: list[dict] = []
 
 
+def record_pending_question(question_text: str, job_info: dict | None = None, result: AnswerResult | None = None) -> dict:
+    """記錄需要使用者確認或本人輸入的欄位，避免表單被亂填。"""
+    entry = {
+        "question": question_text,
+        "company": (job_info or {}).get("company", ""),
+        "title": (job_info or {}).get("title", ""),
+        "provider": result.provider if result else "",
+        "reason": result.reason if result else "待使用者確認",
+        "answer": result.answer if result else "",
+        "timestamp": datetime.datetime.now().isoformat(),
+    }
+    PENDING_USER_QUESTIONS.append(entry)
+    return entry
 
-def ask_claude_or_local_fallback(question_text: str, job_info: dict) -> str:
-    """開放式問答擬答：先查規則；作文題優先呼叫 Claude CLI，額度不足降級本地模型。
-    prompt 帶標準答案事實表、要求用表單語言作答；輸出經 clean_open_answer 過濾說明文字。
-    清完是空的就回空字串，讓呼叫端列為待確認，不硬塞制式段落。"""
-    rule = af.rule_text(question_text)
-    if rule:
-        return rule[0]
-    prompt = af.open_prompt(question_text, job_info)
 
-    # 1. 優先由 Vanda A40 36-Layer LoRA 本地微調模型擬答 (Apple Silicon MLX 4-bit, 0 雲端 Token)
+def ask_open_question(
+    question_text: str,
+    job_info: dict | None = None,
+    providers=None,
+    config: dict | None = None,
+) -> AnswerResult:
+    """透過可抽換的 answerers 介面回答開放式問答，回傳完整 AnswerResult（含 provider 與 needs_user）。"""
     try:
-        from vanda_model_bridge import ask_vanda_model
-        vanda_raw = ask_vanda_model(prompt, max_tokens=256)
-        local_ans = af.clean_open_answer(vanda_raw, question_text)
-        if local_ans:
-            print(f"    [Vanda 36L 微調模型成功擬答 (MLX)] 長度: {len(local_ans.split())} 字")
-            return local_ans
-    except Exception as e:
-        print(f"    [Vanda 本地推論異常，轉由備援方案]: {e}")
-
-    # 2. 備援：請求 Claude Code CLI
-    if os.environ.get("FORCE_OLLAMA") != "1" and os.environ.get("FORCE_VANDA") != "1":
-        print("    [開放問答] 請求 Claude Code 備援擬答...")
-        try:
-            res = subprocess.run([CLAUDE_BIN, "-p", prompt], capture_output=True, text=True, timeout=90)
-            output = res.stdout.strip()
-            stderr = res.stderr.strip()
-            limit_signals = ["limit", "quota", "usage", "rate limit", "exceeded", "error", "額度", "auth"]
-            if any(sig in stderr.lower() or sig in output.lower() for sig in limit_signals) or not output:
-                raise RuntimeError("Claude limit reached or unavailable")
-            output = af.clean_open_answer(output, question_text)
-            if not output:
-                raise RuntimeError("Claude 回的是說明文字，不是答案")
-            print(f"    [Claude 成功擬答] 長度: {len(output.split())} 字")
-            return output
-        except Exception as e:
-            print(f"    [Claude 備援失敗/超時]: {e}")
-
-    try:
-        payload = {
-            "model": OLLAMA_MODEL,
-            "prompt": prompt,
-            "stream": False,
-            "think": False,
-            "options": {"temperature": 0.3},
-        }
-        req = urllib.request.Request(
-            OLLAMA_API_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+        return answer_question(
+            question_text,
+            job_info=job_info or {},
+            providers=providers,
+            config=config,
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            local_ans = af.clean_open_answer(data.get("response", ""), question_text)
-            print(f"    [本地模型擬答] 長度: {len(local_ans.split())} 字")
-            return local_ans
-    except Exception as e2:
-        print(f"    [本地模型失敗] {e2}")
+    except (KeyError, ProfileError, Exception) as exc:
+        return AnswerResult(
+            answer="",
+            provider="none",
+            needs_user=True,
+            reason=f"開放式問答異常，待使用者確認：{exc}",
+        )
+
+
+def ask_claude_or_local_fallback(question_text: str, job_info: dict | None = None) -> str:
+    """開放式問答擬答：改用 answerers.answer_question() 依設定順序嘗試各後端。
+    證件號碼永遠回傳 ASK_USER；無法回答或標記 needs_user=True 時記錄並回傳空字串。"""
+    res = ask_open_question(question_text, job_info=job_info)
+    if res.answer == ASK_USER:
+        record_pending_question(question_text, job_info, res)
+        print(f"    [開放問答需本人輸入] 欄位「{question_text[:60]}」涉及證件號碼，回傳 ASK_USER")
+        return ASK_USER
+    if res.needs_user:
+        record_pending_question(question_text, job_info, res)
+        print(f"    [開放問答待確認] 欄位「{question_text[:60]}」待使用者確認（{res.reason or res.provider}）")
         return ""
+    ans = (res.answer or "").strip()
+    if ans:
+        print(f"    [開放問答:{res.provider}] 長度: {len(ans.split())} 字")
+    return ans
 
 
 def record_application_answers(job_info: dict, filled_records: list):
@@ -150,6 +167,7 @@ def record_application_answers(job_info: dict, filled_records: list):
 
     for _ in range(3):
         try:
+            vault_file.parent.mkdir(parents=True, exist_ok=True)
             with vault_file.open("a", encoding="utf-8") as f:
                 f.write(md_content)
             break
@@ -205,6 +223,7 @@ def enqueue_external_job(job_info: dict, external_url: str = ""):
                 "applyType": "external",
                 "queuedAt": datetime.datetime.now().isoformat(),
             })
+            EXTERNAL_QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
             with open(EXTERNAL_QUEUE_FILE, "w", encoding="utf-8") as f:
                 json.dump(queue, f, ensure_ascii=False, indent=2)
             print(f"  📥 [職缺交接] 已將外部應徵職缺「{job_info.get('company')} - {job_info.get('title')}」移交至 ExternalApplyAgent 佇列。")
@@ -222,11 +241,16 @@ def resolve_option(q: str, opts: list[str]) -> str:
         return ""
 
     # 0. 規則優先（answer_facts）：可實習期間、全職/兼職、學歷層級、國碼、親友、隱私聲明、學校
-    rule = af.rule_option(q, opts_clean)
-    if rule == af.NO_GUESS:
-        return ""
-    if rule:
-        return rule
+    af = _get_answer_facts()
+    if af is not None:
+        try:
+            rule = af.rule_option(q, opts_clean)
+            if rule == af.NO_GUESS:
+                return ""
+            if rule:
+                return rule
+        except Exception:
+            pass
 
     # 1. 簽證擔保 (Sponsorship) - 候選人持有 NUS Student Pass 可全職實習抵學分，不需雇主提供 Sponsorship
     if any(k in q_low for k in ["sponsor", "sponsorship", "require visa", "require work pass", "visa support"]):
