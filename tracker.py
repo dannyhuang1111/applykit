@@ -7,17 +7,26 @@
 
 用法：
   tracker.py check                         檢查資料目錄、狀態與 webhook 設定
+  tracker.py lock                          等待佇列鎖結束後建立 run.lock
+  tracker.py unlock                        刪除 run.lock
   tracker.py known                         列出已記錄的 jobId（一行一個）
   tracker.py add-batch <batch.json>        併入新一批職缺到 state.json，寫入清單
+  tracker.py post [--quiet]                發送最新一輪摘要通知（有設定 webhook 才發，否則安靜結束）
   tracker.py show <編號|jobId>             印出單一職缺完整紀錄（JSON）
   tracker.py queue-ids [--pending-only]    列出待投遞／可重試佇列的 jobId
   tracker.py dupe-check <編號|jobId>       檢查公司層級去重（違規 exit 2）
+  tracker.py claim <jobId> <owner>         多工投遞前認領職缺（已被認領或結案 exit 1）
   tracker.py mark <編號|jobId> <狀態> [說明]
       狀態：applied / applied_manually / already_applied / skipped /
             closed / needs_account / needs_user / failed（退回 pending）
+  tracker.py set-answers <編號|jobId> --file <答案.json>
+                                           寫入擬定答案並將狀態改為 needs_answers
   tracker.py track <編號|jobId> <階段> [說明] [--quiet]
       階段：已投遞 / 已讀 / 測驗 / 面試 / 錄取 / 未錄取 / 撤回
   tracker.py applied-list                  印出已投遞職缺清單（JSON）
+  tracker.py tracker [--send]              重寫 tracker.md 並印出摘要（--send 選配通知）
+  tracker.py accounts [--send]             列出需要建帳號的職缺（--send 選配通知）
+  tracker.py say [文字 | --file F]         透過選配 webhook 傳送文字通知
 
 編號為最新一輪的 1..N；前幾輪可用「<batch>#<num>」或直接使用 jobId。
 """
@@ -27,6 +36,10 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -41,6 +54,8 @@ RETRY_DAYS = 14
 EXPIRE_DAYS = 7
 DAILY_APPLY_LIMIT = 20
 FOLLOW_UP_DAYS = 14
+LOCK_WAIT = 20 * 60
+CLAIM_TTL = 30 * 60
 
 STATUS_LABEL = {
     "pending": "待決定",
@@ -162,9 +177,55 @@ def _sync_db_optional(job: dict):
         pass
 
 
+def get_webhook_url() -> str:
+    """讀取選配通知 webhook URL；未設定或 profile 尚未建立時回空字串。"""
+    env_url = os.environ.get("APPLYKIT_WEBHOOK_URL", "").strip()
+    if env_url:
+        return env_url
+    current_dir = data_dir()
+    profile_override = os.environ.get("APPLYKIT_PROFILE", "").strip()
+    if current_dir == applykit_profile.APPLYKIT_DIR and (
+        not profile_override or Path(profile_override) == applykit_profile.PROFILE_PATH
+    ):
+        return applykit_profile.webhook_url()
+    profile_file = Path(profile_override) if profile_override else (current_dir / "profile.yaml")
+    if not profile_file.is_file():
+        return ""
+    try:
+        import yaml
+        data = yaml.safe_load(profile_file.read_text(encoding="utf-8")) or {}
+        return str((data.get("notifications") or {}).get("webhook_url") or "").strip()
+    except Exception:
+        return ""
+
+
 def send(text: str, *, event: str = "", quiet: bool = False) -> bool:
-    """預留通知介面；完整 webhook 實作將於後續步驟補上。"""
-    return False
+    """透過選配 webhook 發送通知；預設關閉，失敗只記 stderr 不中斷狀態機。"""
+    if quiet or is_quiet():
+        return False
+    url = get_webhook_url()
+    if not url:
+        return False
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        print(f"[警告] webhook URL 格式無效，略過通知", file=sys.stderr)
+        return False
+    payload = {"text": text, "source": "applykit", "timestamp": now_iso()}
+    if event:
+        payload["event"] = event
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "applykit-tracker/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp.read()
+        return True
+    except Exception as e:
+        print(f"[警告] webhook 發送失敗：{e}", file=sys.stderr)
+        return False
 
 
 @contextmanager
@@ -507,9 +568,11 @@ def cmd_check(_args):
     state = read_state()
     applied, waiting, pending = tracked(state)
     total = len(state.get("jobs", {}))
+    wh_url = get_webhook_url()
+    wh_desc = f"configured ({urllib.parse.urlparse(wh_url).netloc or 'invalid'})" if wh_url else "off"
     print(f"data_dir={ddir} exists={ddir.exists()}")
     print(f"state_file={sp} exists={sp.exists()} total={total} pending={len(pending)} needs={len(waiting)} applied={len(applied)}")
-    print(f"locks run_lock={run_lock_path().exists()} queue_lock={queue_lock_path().exists()}")
+    print(f"webhook={wh_desc} locks: run_lock={run_lock_path().exists()} queue_lock={queue_lock_path().exists()}")
 
 
 def cmd_known(_args):
@@ -690,16 +753,210 @@ def cmd_applied_list(_args):
     print(json.dumps([{k: j.get(k) for k in keep} for j in applied], ensure_ascii=False, indent=1))
 
 
+# ── 相容子命令（鎖定、認領、問答、摘要與通知）───────────────────────────────
+
+def lock_fresh(path: Path, max_age: float) -> bool:
+    return path.exists() and time.time() - path.stat().st_mtime < max_age
+
+
+def cmd_lock(_args):
+    rlock = run_lock_path()
+    qlock = queue_lock_path()
+    if lock_fresh(rlock, 2 * 3600):
+        raise SystemExit("另一輪職缺巡查還在跑（run.lock 不到 2 小時），這輪不跑")
+    deadline = time.time() + LOCK_WAIT
+    waited = False
+    while lock_fresh(qlock, 30 * 60) and time.time() < deadline:
+        if not waited:
+            print("佇列鎖（queue.lock）仍有效，等待其結束…", flush=True)
+            waited = True
+        time.sleep(15)
+    rlock.parent.mkdir(parents=True, exist_ok=True)
+    rlock.write_text(now_iso(), encoding="utf-8")
+    print("已建立 run.lock")
+
+
+def cmd_unlock(_args):
+    run_lock_path().unlink(missing_ok=True)
+    print("已刪除 run.lock")
+
+
+def claim(key, owner: str, ttl: int = CLAIM_TTL):
+    """多隻投遞 agent 共用：開工前先認領，避免同一個職缺被重覆投遞。回傳 (ok, 原因)。"""
+    with locked_state() as state:
+        job = resolve(state, key)
+        status = job.get("status")
+        if status not in OPEN:
+            return False, STATUS_LABEL.get(status, status)
+        if owner.startswith("local") and status != "pending":
+            return False, STATUS_LABEL.get(status, status)
+        by, at = job.get("claimedBy"), job.get("claimedAt")
+        at_dt = _parse_dt(at)
+        if by and by != owner and at_dt and (now() - at_dt).total_seconds() < ttl:
+            return False, f"{by} 正在處理"
+        job["claimedBy"], job["claimedAt"] = owner, now_iso()
+        return True, "ok"
+
+
+def cmd_claim(args):
+    if len(args) < 2:
+        raise SystemExit("用法：claim <jobId> <owner>")
+    ok, why = claim(args[0], args[1])
+    print("claimed" if ok else f"skip：{why}")
+    sys.exit(0 if ok else 1)
+
+
+def cmd_set_answers(args):
+    if len(args) != 3 or args[1] != "--file":
+        raise SystemExit("用法：set-answers <編號|jobId> --file <答案.json>")
+    answers = json.loads(Path(args[2]).read_text(encoding="utf-8"))
+    if not isinstance(answers, list) or not all(isinstance(x, dict) and x.get("q") for x in answers):
+        raise SystemExit('答案檔要是 [{"q": "...", "a": "..."}, ...]')
+    with locked_state() as state:
+        job = resolve(state, args[0])
+        if job.get("status") in TERMINAL:
+            raise SystemExit(f"這個職缺已經是 {STATUS_LABEL[job['status']]}，不能再改")
+        job["answers"] = answers
+        job["version"] = job.get("version", 1) + 1
+        job["status"], job["updatedAt"], job["note"] = "needs_answers", now_iso(), None
+        send(item_text(state, job), event="needs_answers")
+        append_list_log(
+            list_file(state, job),
+            f"{label(state, job)} {job.get('title', '')}：擬了 {len(answers)} 題答案待確認（第 {job['version']} 版）",
+        )
+    print(f"{job.get('title', '')}｜{job.get('company', '')}：{len(answers)} 題答案已儲存待確認")
+
+
+def tracker_summary(state: dict) -> str:
+    applied, waiting, pending = tracked(state)
+    lines = [f"投遞追蹤：已投 {len(applied)} 個（{stage_counts(applied)}）"]
+    act = [j for j in applied if next_step(j) not in ("等回覆", "—")]
+    if act:
+        lines += ["", "需要動作的："] + [
+            f"・{j.get('company', '')}｜{(j.get('title') or '')[:40]}：{next_step(j)}" for j in act
+        ]
+    if waiting:
+        lines += ["", f"投到一半待處理的 {len(waiting)} 個："]
+        lines += [
+            f"・{label(state, j)} {j.get('company', '')}｜{(j.get('title') or '')[:40]}：{STATUS_LABEL[j['status']]}"
+            for j in waiting
+        ]
+    if pending:
+        lines += ["", f"尚未決定 {len(pending)} 個"]
+    lines += ["", f"完整表格：{tracker_path()}"]
+    return "\n".join(lines)
+
+
+def cmd_tracker(args):
+    with locked_state() as state:
+        summary = tracker_summary(state)
+    if "--send" in args:
+        send(summary, event="tracker_summary")
+    print(summary)
+
+
+def accounts_text(state: dict) -> str:
+    """需要建立帳號的職缺，依「公司＋招募網站」分組。"""
+    groups = {}
+    for job in state["jobs"].values():
+        if job.get("status") != "needs_account":
+            continue
+        m = re.search(r"[a-z0-9.-]+\.[a-z]{2,}(/[^\s，。、）)]*)?", job.get("note") or "", re.I)
+        host = m.group(0).split("/")[0].lower() if m else "網站不明"
+        link = f"https://{m.group(0)}" if m else (job.get("url") or "")
+        group = groups.setdefault((job.get("company", ""), host), {"link": link, "jobs": []})
+        if "linkedin.com" in group["link"] and "linkedin.com" not in link:
+            group["link"] = link
+        group["jobs"].append(job)
+    if not groups:
+        return "目前沒有需要建帳號的職缺。"
+    lines = [f"需要建帳號的有 {len(groups)} 處（同一家公司建一次即可）："]
+    for (company, host), group in sorted(groups.items(), key=lambda kv: -len(kv[1]["jobs"])):
+        lines += ["", f"■ {company}｜{host}（{len(group['jobs'])} 個職缺）", f"  {group['link']}"]
+        lines += [f"  ・{label(state, j)} {(j.get('title') or '')[:55]}" for j in group["jobs"]]
+    lines += ["", "在瀏覽器建好帳號並保持登入後，下一次整批投遞會自動補投這些職缺。"]
+    return "\n".join(l for l in lines if l != "")
+
+
+def cmd_accounts(args):
+    text = accounts_text(read_state())
+    if "--send" in args:
+        send(text, event="accounts")
+    print(text)
+
+
+def cmd_say(args):
+    quiet = "--quiet" in args
+    args = [a for a in args if a != "--quiet"]
+    if args[:1] == ["--file"]:
+        if len(args) < 2:
+            raise SystemExit("用法：say --file <檔案>")
+        text = Path(args[1]).read_text(encoding="utf-8")
+    elif args:
+        text = " ".join(args)
+    else:
+        text = sys.stdin.read()
+    text = text.strip()
+    if text:
+        send(text, event="say", quiet=quiet)
+
+
+def cmd_post(args):
+    """把最新一輪合成摘要送到選配 webhook；未設定或靜音時安靜結束。"""
+    if "--quiet" in args or is_quiet() or not get_webhook_url():
+        return
+    with locked_state() as state:
+        batch = state.get("latestBatch")
+        if not batch:
+            raise SystemExit("還沒有任何一輪清單")
+        if batch.get("postedAt"):
+            print("這一輪已經發送過了，不重發")
+            return
+        jobs = [
+            state["jobs"][jid] for jid in batch.get("order", [])
+            if jid in state["jobs"] and state["jobs"][jid].get("status") == "pending"
+        ]
+        if not jobs:
+            print("這一輪沒有待投的職缺，不發")
+            return
+        retry = [jid for jid in queue_ids(state) if state["jobs"][jid].get("batch") != batch["runId"]]
+        n_easy = sum(1 for j in jobs if j.get("applyType") == "easy")
+        lines = [
+            f"LinkedIn 職缺 {now().strftime('%m/%d')}：{len(jobs)} 個新職缺（一鍵應徵 {n_easy}、外部網站 {len(jobs) - n_easy}）",
+            "",
+        ]
+        for j in jobs:
+            fit = int(j.get("fit") or 0)
+            lines.append(f"{j.get('num')}. {j.get('company', '')}｜{(j.get('title') or '')[:48]}｜{'★' * fit}")
+        if retry:
+            lines += ["", f"另外 {len(retry)} 個之前卡在登入的會一起重試。"]
+        if batch.get("listFile"):
+            lines += ["", f"清單存檔：{Path(batch['listFile']).name}"]
+        sent = send("\n".join(lines), event="batch_post")
+        if sent:
+            batch["postedAt"] = now_iso()
+    if sent:
+        print(f"已通知 {len(jobs)} 個（批次 {batch['runId']}），連同重試共 {len(jobs) + len(retry)} 個")
+
+
 COMMANDS = {
     "check": cmd_check,
+    "lock": cmd_lock,
+    "unlock": cmd_unlock,
     "known": cmd_known,
     "add-batch": cmd_add_batch,
+    "post": cmd_post,
     "show": cmd_show,
     "queue-ids": cmd_queue_ids,
     "dupe-check": cmd_dupe_check,
+    "claim": cmd_claim,
     "mark": cmd_mark,
+    "set-answers": cmd_set_answers,
     "track": cmd_track,
     "applied-list": cmd_applied_list,
+    "tracker": cmd_tracker,
+    "accounts": cmd_accounts,
+    "say": cmd_say,
 }
 
 
