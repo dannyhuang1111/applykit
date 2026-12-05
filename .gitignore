@@ -1,0 +1,15 @@
+# 使用者資料永遠不進版本控制
+profile.yaml
+*.local.yaml
+state.json
+*.log
+*.bak-*
+__pycache__/
+.DS_Store
+
+# 搬移用的字面值清單，本身含個資
+.port-literals
+
+# 使用者資料目錄不該出現在 repo 裡
+.applykit/
+debug/

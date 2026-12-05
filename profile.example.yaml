@@ -1,0 +1,94 @@
+# ============================================================
+# applykit 個人檔案 —— 複製成 ~/.applykit/profile.yaml 後修改
+#
+# 這個檔案只存在你自己的電腦上，不會上傳任何地方。
+# 密碼類的東西不寫在這裡，setup.py 會放進系統鑰匙圈。
+# 證件號碼不寫在這裡，任何地方都不寫，見檔案最後的說明。
+# ============================================================
+
+identity:
+  first_name: ""            # 護照上的名，例：Jen-Chien
+  last_name: ""             # 護照上的姓，例：Huang
+  preferred_name: ""        # 表單叫 Preferred name 時用，留空就用 first_name
+  email: ""                 # 專門收求職信的信箱，建議跟日常信箱分開
+  phone: ""                 # 含國碼，例：+65 9123 4567   # pii-gate: allow
+  nationality: ""           # 例：Taiwan
+  linkedin_url: ""
+
+location:
+  city: ""                  # 目前居住城市，例：Singapore
+  address: ""               # 街道地址，很多 ATS 必填
+  postal_code: ""
+  country: ""
+
+work_authorization:
+  # 這組是新加坡實習最常被問、也最常被拿來篩掉人的題目。答錯比不答更糟。
+  status: ""                # 例：Student Pass / Employment Pass / Citizen / PR
+  needs_sponsorship: null   # true = 需要雇主辦工作許可
+  can_work_without_sponsorship: null
+  notice_period_days: 0
+
+education:
+  current_school: ""
+  degree: ""                # 例：Master of Science, Data Science
+  enrolment: ""             # YYYY-MM
+  expected_graduation: ""   # YYYY-MM
+  previous_school: ""
+  previous_degree: ""
+  gpa: ""                   # 照成績單原樣寫，例：3.54 / 4.3
+
+availability:
+  internship_start: ""      # YYYY-MM-DD
+  internship_end: ""        # YYYY-MM-DD
+  full_time_or_part_time: "Full-time"
+  days_per_week: 5
+  credit_bearing: null      # 學校認列學分的實習嗎
+
+compensation:
+  expected_monthly: ""      # 例：1800，幣別寫在下一行
+  currency: "SGD"
+  # 不想寫就留空，工具會在表單要求時填 "Negotiable"
+
+documents:
+  # 絕對路徑。工具只讀不改，也不會複製到別處。
+  resume: ""                # 例：/Users/you/Documents/CV.pdf
+  transcript: ""            # 選填，有些 ATS 會要
+  cover_letter_template: "" # 選填，純文字檔，支援 {company} {title} 兩個變數
+
+search:
+  keywords:                 # 要巡查的關鍵字，一行一個
+    - ""
+  locations:
+    - ""                    # 例：Singapore
+  exclude_companies: []     # 不想投的公司，支援部分比對
+  min_fit: 4                # 本地模型評分門檻，1-5，建議 4
+  daily_limit: 20           # 一天最多投幾筆
+
+channels:
+  prefer_external_ats: true
+  # 根據 307 筆的資料，公司自家 ATS 的回應率是 LinkedIn 一鍵投遞的 1.6 倍。
+  # 設 true 時，同一個職缺有兩種投遞方式會優先走外部網站。
+
+notifications:
+  telegram_bot_token_in_keychain: false   # setup.py 會問
+  telegram_chat_id: ""
+
+# ============================================================
+# 不放在這裡的東西，以及原因
+#
+# 1. 密碼與 Gmail 應用程式密碼
+#    由 setup.py 存進 macOS 鑰匙圈／Windows 憑證管理員。
+#    設定檔是純文字，會被備份軟體、雲端同步、git 帶走。
+#
+# 2. 證件號碼（NRIC／FIN／護照號）
+#    這個工具不存、不填、不碰。遇到要求證件號的表單，它會把其他欄位填完、
+#    把瀏覽器留在那一頁、通知你自己輸入。
+#    這不是偷懶：證件號外洩等於身分被盜用，而自動填表一旦填錯對象無法回收。
+#
+# 3. 帳號密碼註冊與 CAPTCHA
+#    一律由你本人完成。工具偵測到要建帳號或出現驗證時會停下來通知你。
+#    單一真實案例：307 筆投遞裡有 21 筆卡在建帳號，佔 7%。這是邊界不是缺陷。
+#
+# 4. 背景調查同意書、醫療聲明、「未使用 AI 工具」宣告
+#    一律停下來問你。這些是你簽的，不是工具簽的。
+# ============================================================

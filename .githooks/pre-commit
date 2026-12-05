@@ -1,0 +1,7 @@
+#!/bin/sh
+# 個資閘門：沒過就不准 commit
+python3 "$(git rev-parse --show-toplevel)/tools/pii_gate.py" || {
+  echo
+  echo "  commit 已中止。清掉上面列出的個資，或在確定誤判的那行加 # pii-gate: allow"
+  exit 1
+}

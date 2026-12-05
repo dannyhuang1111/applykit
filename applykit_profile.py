@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""個人檔案載入層 —— 取代 answer_facts.py 裡寫死的 _DEFAULTS 與 secret_config.py。
+
+管線只跟這支說話，不再認識任何特定使用者：
+
+    from profile import facts, get_profile, gmail_credentials, ASK_USER
+
+    f = facts()                     # 表單欄位 -> 答案，給填表器與 prompt 用
+    p = get_profile()               # 原始 dict
+    addr, pw = gmail_credentials()  # 密碼來自鑰匙圈，不經過設定檔
+
+遇到 ASK_USER 這個值，填表器必須停下來、通知使用者本人輸入，絕不自己填。
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import secrets_store  # noqa: E402
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("需要 pyyaml：pip install pyyaml")
+
+#: 這個工具的資料目錄：設定檔、瀏覽器工作階段、投遞狀態都在這裡
+APPLYKIT_DIR = Path(os.environ.get("APPLYKIT_DIR") or (Path.home() / ".applykit"))
+PROFILE_PATH = Path(os.environ.get("APPLYKIT_PROFILE") or (APPLYKIT_DIR / "profile.yaml"))
+
+#: 必須由使用者本人在瀏覽器裡輸入的欄位，工具永不代填
+ASK_USER = "__ASK_USER__"
+
+_cache = None
+
+
+class ProfileError(RuntimeError):
+    pass
+
+
+def get_profile(reload=False) -> dict:
+    global _cache
+    if _cache is not None and not reload:
+        return _cache
+    if not PROFILE_PATH.exists():
+        raise ProfileError(f"找不到 {PROFILE_PATH}，請先跑 python3 setup.py")
+    data = yaml.safe_load(PROFILE_PATH.read_text(encoding="utf-8")) or {}
+    missing = [k for k in ("identity", "work_authorization", "education", "documents") if not data.get(k)]
+    if missing:
+        raise ProfileError(f"{PROFILE_PATH} 缺少區段：{'、'.join(missing)}；請重跑 setup.py")
+    _cache = data
+    return data
+
+
+def _g(section, key, default=""):
+    return str((get_profile().get(section) or {}).get(key) or default or "").strip()
+
+
+def _b(section, key):
+    return bool((get_profile().get(section) or {}).get(key))
+
+
+def facts() -> dict:
+    """表單題目 -> 答案。鍵沿用舊版 answer_facts 的命名，管線不用改。"""
+    p = get_profile()
+    av = p.get("availability") or {}
+    start, end = _g("availability", "internship_start"), _g("availability", "internship_end")
+    comp = p.get("compensation") or {}
+    monthly = str(comp.get("expected_monthly") or "").strip()
+
+    return {
+        "First name": _g("identity", "first_name"),
+        "Last name": _g("identity", "last_name"),
+        "Preferred name": _g("identity", "preferred_name") or _g("identity", "first_name"),
+        "Email": _g("identity", "email"),
+        "手機": _g("identity", "phone"),
+        "電話國碼": "+" + _g("identity", "phone").lstrip("+").split()[0] if _g("identity", "phone") else "",
+        "目前所在城市": _g("location", "city"),
+        "地址": _g("location", "address"),
+        "郵遞區號": _g("location", "postal_code"),
+        "國家": _g("location", "country"),
+        "國籍": _g("identity", "nationality"),
+        "LinkedIn 個人檔案網址": _g("identity", "linkedin_url"),
+
+        # 這一欄永遠不是真值。填表器看到就要停。
+        "證件號碼": ASK_USER,
+
+        "目前學校": _g("education", "current_school"),
+        "學位": _g("education", "degree"),
+        "入學": _g("education", "enrolment"),
+        "預計畢業": _g("education", "expected_graduation"),
+        "大學": (f'{_g("education", "previous_school")}，{_g("education", "previous_degree")}'
+               if _g("education", "previous_school") else ""),
+        "GPA": _g("education", "gpa"),
+
+        "工作許可身分": _g("work_authorization", "status"),
+        "需要雇主協辦工作許可": "Yes" if _b("work_authorization", "needs_sponsorship") else "No",
+        "可否無需協辦即工作": "Yes" if _b("work_authorization", "can_work_without_sponsorship") else "No",
+        "通知期（天）": str((p.get("work_authorization") or {}).get("notice_period_days") or 0),
+
+        "可實習期間": f"{start} ～ {end}" if start and end else "",
+        "最早可開始": start,
+        "最晚需結束": end,
+        "全職或兼職": _g("availability", "full_time_or_part_time", "Full-time"),
+        "每週天數": str(av.get("days_per_week") or 5),
+        "學分實習": "Yes" if _b("availability", "credit_bearing") else "No",
+
+        "期望月薪": f'{monthly} {comp.get("currency") or ""}'.strip() if monthly else "Negotiable",
+        "履歷檔案": os.path.expanduser(_g("documents", "resume")),
+        "成績單檔案": os.path.expanduser(_g("documents", "transcript")),
+    }
+
+
+def facts_block() -> str:
+    """給 LLM 看的精簡事實表。證件號那一欄刻意不出現在 prompt 裡。"""
+    lines = []
+    for k, v in facts().items():
+        if not v or v == ASK_USER or k.endswith("檔案"):
+            continue
+        lines.append(f"- {k}：{v}")
+    return "\n".join(lines)
+
+
+def gmail_credentials():
+    """(信箱, 應用程式密碼)。密碼只從鑰匙圈讀，沒有就回 None。"""
+    addr = _g("identity", "email")
+    try:
+        pw = secrets_store.get("gmail_app_password")
+    except secrets_store.SecretError:
+        pw = None
+    return addr, pw
+
+
+def search_config() -> dict:
+    s = get_profile().get("search") or {}
+    return {
+        "keywords": list(s.get("keywords") or []),
+        "locations": list(s.get("locations") or []),
+        "exclude_companies": list(s.get("exclude_companies") or []),
+        "min_fit": int(s.get("min_fit") or 4),
+        "daily_limit": int(s.get("daily_limit") or 20),
+        "prefer_external_ats": bool((get_profile().get("channels") or {}).get("prefer_external_ats", True)),
+    }
+
+
+if __name__ == "__main__":
+    import json
+    f = facts()
+    print("—— 事實表（給填表器） ——")
+    for k, v in f.items():
+        print(f"  {k}: {'<停下來問使用者>' if v == ASK_USER else (v or '(空)')}")
+    print("\n—— 搜尋設定 ——")
+    print(json.dumps(search_config(), ensure_ascii=False, indent=2))
+    addr, pw = gmail_credentials()
+    print(f"\nGmail：{addr}，應用程式密碼：{'已存' if pw else '沒有'}")
