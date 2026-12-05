@@ -119,6 +119,19 @@ else:
         else:
             check("個人檔案", OK, f"{len(REQUIRED)} 個必填欄位齊全")
 
+        # 搜尋條件：空的關鍵字會讓 scan 一筆都抓不到，但前面的必填檢查看不出來
+        srch = prof.get("search") or {}
+        kws = [str(k).strip() for k in (srch.get("keywords") or []) if str(k).strip()]
+        locs = [str(l).strip() for l in (srch.get("locations") or []) if str(l).strip()]
+        if not kws:
+            check("搜尋條件", FAIL, "search.keywords 是空的，scan 會抓不到任何職缺",
+                  f"編輯 {PROFILE} 的 search.keywords 或重跑 ./applykit setup")
+        elif not locs:
+            check("搜尋條件", WARN, f"關鍵字 {len(kws)} 組，但沒設地區",
+                  "沒有地區會搜到全球職缺，建議填 search.locations")
+        else:
+            check("搜尋條件", OK, f"關鍵字 {len(kws)} 組 / 地區 {len(locs)} 個")
+
         # 履歷檔案真的在嗎
         cv = str((prof.get("documents") or {}).get("resume") or "")
         if cv:
