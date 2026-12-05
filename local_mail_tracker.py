@@ -1,16 +1,15 @@
-#!/opt/anaconda3/bin/python3
+#!/usr/bin/env python3
 """
 地端 Gmail 求職信件自動分類與貼標籤器 (0-Token 本地自動化).
 
-完全接管 Claude 雲端 linkedin-mail-tracking 排程：
 1. 透過 Gmail IMAP (應用程式密碼) 讀取求職信件。
 2. 嚴格過濾無關雜訊：
    - 僅處理來自各大招募 ATS 系統 (Workday, Greenhouse, Lever, Ashby, Fuku, Shopee...)
-   - 或精準匹配 151 筆已投遞職缺公司名單
+   - 或精準匹配已投遞職缺公司名單
    - 絕不誤判科技電子報、行銷信、驗證碼
 3. 本地智慧分類引擎：自動套用「求職申請/」8 大階層標籤。
-4. 關聯已投遞清單：自動向前推進投遞階段 (已投遞 -> 已讀 -> 測驗/面試 -> 錄取/未錄取)。
-5. 發送 Telegram 總結通知與提醒待辦事項。
+4. 關聯已投遞清單：透過 tracker.py 自動向前推進投遞階段 (已投遞 -> 已讀 -> 測驗/面試 -> 錄取/未錄取)。
+5. 透過 tracker.py 產生追蹤表與選配通知摘要。
 """
 
 import email
@@ -30,10 +29,34 @@ from datetime import datetime, timedelta
 import shutil as _shutil_ak, sys as _sys_ak
 from pathlib import Path as _Path_ak
 _sys_ak.path.insert(0, str(_Path_ak(__file__).resolve().parent))
-from applykit_profile import facts as _facts_ak, ASK_USER, APPLYKIT_DIR  # noqa: E402,F401
-_F = _facts_ak()
-_PHONE_NATIONAL = "".join(c for c in _F["手機"] if c.isdigit())[-8:]
-_FULL_NAME = f'{_F["First name"]} {_F["Last name"]}'.strip()
+from applykit_profile import (  # noqa: E402,F401
+    ASK_USER,
+    APPLYKIT_DIR,
+    ProfileError as _ProfileError_ak,
+    facts as _facts_ak,
+    gmail_credentials as _gmail_creds,
+)
+
+
+def _safe_facts() -> dict:
+    """無 profile.yaml 或離線測試時安全降級為空 dict。"""
+    try:
+        return _facts_ak()
+    except _ProfileError_ak:
+        return {}
+
+
+def _safe_gmail_credentials():
+    """無 profile.yaml 或離線測試時安全降級，不阻斷 import 與 --help。"""
+    try:
+        return _gmail_creds()
+    except _ProfileError_ak:
+        return "", None
+
+
+_F = _safe_facts()
+_PHONE_NATIONAL = "".join(c for c in _F.get("手機", "") if c.isdigit())[-8:]
+_FULL_NAME = f'{_F.get("First name", "")} {_F.get("Last name", "")}'.strip()
 # ──────────────────────────────────────────────────────────────
 
 
@@ -41,14 +64,11 @@ _FULL_NAME = f'{_F["First name"]} {_F["Last name"]}'.strip()
 socket.setdefaulttimeout(30)
 
 BASE_DIR = Path(__file__).resolve().parent
-JOB_APPLY_DIR = BASE_DIR.parent / "linkedin-job-apply"
-JOBS_TG_PY = JOB_APPLY_DIR / "jobs_tg.py"
+JOBS_TG_PY = BASE_DIR / "tracker.py"
 PYTHON_BIN = sys.executable
 
 # 信箱與應用程式密碼來自個人檔案與系統鑰匙圈
-from applykit_profile import gmail_credentials as _gmail_creds  # noqa: E402
-
-_ADDR, _PW = _gmail_creds()
+_ADDR, _PW = _safe_gmail_credentials()
 GMAIL_APP_PASSWORDS = {_ADDR: _PW} if (_ADDR and _PW) else {}
 
 # 8 大標準求職標籤及其對應的 Gmail IMAP Modified UTF-7 編碼
@@ -379,7 +399,7 @@ def classify_email(subject: str, sender: str, body: str, matched_job: dict) -> s
 
 
 def get_applied_jobs() -> list:
-    """呼叫 jobs_tg.py applied-list 取得已投遞的追蹤清單."""
+    """呼叫 tracker.py applied-list 取得已投遞的追蹤清單."""
     try:
         res = subprocess.run([PYTHON_BIN, str(JOBS_TG_PY), "applied-list"], capture_output=True, text=True, check=True)
         return json.loads(res.stdout)
@@ -511,7 +531,7 @@ def sync_stage_to_tracker(job: dict, label: str, subject: str):
     if not new_stage:
         return
 
-    curr_stage = job.get("stage", "已投遞")
+    curr_stage = job.get("stage") or "已投遞"
     stages_order = ["已投遞", "已讀", "測驗", "面試", "錄取", "未錄取", "撤回"]
 
     try:
@@ -698,19 +718,19 @@ def main():
             total_stats[k] += v
         all_actions.extend(res.get("actions", []))
 
-    # 更新 Obsidian 追蹤表
+    # 更新本地追蹤表
     try:
         subprocess.run([PYTHON_BIN, str(JOBS_TG_PY), "tracker"], check=False)
     except Exception:
         pass
 
-    # 發送 Telegram 統計報告 (若有貼標籤)
+    # 發送選配通知統計報告 (若有貼標籤)
     labeled_summary = [f"{k.split('/')[-1]} {v}" for k, v in total_stats.items() if v > 0]
     if labeled_summary:
         summary_msg = f"信箱標籤：{ '、'.join(labeled_summary) }"
         if all_actions:
             summary_msg += f"；要你處理：{ ' | '.join(all_actions[:3]) }"
-        print(f"\n發送 Telegram 通知: {summary_msg}")
+        print(f"\n通知摘要: {summary_msg}")
         subprocess.run([PYTHON_BIN, str(JOBS_TG_PY), "say", summary_msg], check=False)
     else:
         print("\n本輪巡查無新增需貼標籤之信件。")
@@ -719,4 +739,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import argparse
+
+    argparse.ArgumentParser(description="地端 Gmail 求職信件自動分類與貼標籤器").parse_args()
     main()
