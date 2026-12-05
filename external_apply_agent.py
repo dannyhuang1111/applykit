@@ -1,4 +1,4 @@
-#!/opt/anaconda3/bin/python3
+#!/usr/bin/env python3
 """
 外部求職網站通用多步驟自動投遞 Agent (External ATS Apply Agent)。
 
@@ -6,79 +6,266 @@
 - Greenhouse, Lever, Ashby, SmartRecruiters, Workday, SuccessFactors, iCIMS, Generic Company Portals
 核心防護：
 1. CAPTCHA / Anti-bot 偵測：遇 reCAPTCHA / hCaptcha / Cloudflare / DataDome 立即停止並通知人工接手，絕不繞過。
-2. 帳號/登入牆處置：支援標準 Email + Password 自動登入/註冊（使用 secret_config.py）；若遇 OTP/2FA/SSO 立即標記 needs_account。
-3. 多步驟精準填表：支援 Text, Textarea, Select, Radio, Checkbox, File Upload (CV/Transcript), Custom Combobox。
-4. SubmitGuard 門禁與 Gemini 升級：送出前必跑 auto_correct_pre_submit() 與 verify_pre_submit_invariants()；若有任何違規或無法確認，立即阻斷送出並轉交 Gemini 審查。
+2. 帳號/登入牆處置：不代填密碼，遇 OTP/2FA/SSO 或需建帳號時標記 needs_account 交給使用者本人處理。
+3. 多步驟精準填表：所有個人資料延遲讀取自 applykit_profile，遇到 ASK_USER 絕不填入並標記待人工確認。
+4. SubmitGuard 門禁：送出前必跑 auto_correct_pre_submit() 與 verify_pre_submit_invariants()；若有任何違規或無法確認，立即阻斷送出。
 """
 
-# 專用 Chrome 的 port 自動偵測（9222 是使用者平常用的 Chrome，不能連過去；2026-12-01）
-from chrome_search import cdp_url as _cdp_url
+from __future__ import annotations
+
 import argparse
 import asyncio
+import calendar
 import datetime
 import json
 import os
 import re
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
 from playwright.async_api import async_playwright
 
-from form_harness import FormHarness, apply_name_guard
-import answer_facts as af
-from langfuse_tracer import tracer
-from db_manager import has_applied_to_company, update_job_duration
-from shared_apply_core import (
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
+from applykit_profile import APPLYKIT_DIR, ASK_USER, ProfileError, facts, search_config  # noqa: E402
+from langfuse_tracer import tracer  # noqa: E402
 
-    BASE_DIR,
-    EXTERNAL_QUEUE_FILE,
-    RESUME_PDF_PATH,
-    STD_APPLY_EMAIL,
-    STD_APPLY_FIRST_NAME,
-    STD_APPLY_LAST_NAME,
-    STD_APPLY_PASSWORD,
-    STD_APPLY_PHONE,
-    TRANSCRIPT_PDF_PATH,
-    USER_DATA_DIR,
-    ask_claude_or_local_fallback,
-    escalate_unverified_job_to_gemini,
-    claim_job,
-    mark_job_status,
-    record_application_answers,
-    resolve_option,
-    wait_for_captcha_resolution,
-    detect_captcha_or_block,
-)
+if TYPE_CHECKING:
+    from form_harness import FormHarness  # noqa: F401
 
-# ─── applykit：個人資料一律從使用者的個人檔案讀，不寫在原始碼裡 ───
-import shutil as _shutil_ak, sys as _sys_ak
-from pathlib import Path as _Path_ak
-_sys_ak.path.insert(0, str(_Path_ak(__file__).resolve().parent))
-from applykit_profile import facts as _facts_ak, ASK_USER, APPLYKIT_DIR  # noqa: E402,F401
-_F = _facts_ak()
-_PHONE_NATIONAL = "".join(c for c in _F["手機"] if c.isdigit())[-8:]
-_FULL_NAME = f'{_F["First name"]} {_F["Last name"]}'.strip()
-# ──────────────────────────────────────────────────────────────
+_SHARED_CORE_NAMES = {
+    "ask_claude_or_local_fallback",
+    "claim_job",
+    "detect_captcha_or_block",
+    "escalate_unverified_job_to_gemini",
+    "mark_job_status",
+    "record_application_answers",
+    "resolve_option",
+    "wait_for_captcha_resolution",
+}
+
+try:
+    from chrome_search import cdp_url as _cdp_url
+except (ProfileError, NameError, ImportError):
+    pass
+
+try:
+    import answer_facts as af
+except (ProfileError, NameError, ImportError):
+    pass
+
+try:
+    from form_harness import FormHarness, apply_name_guard
+except (ProfileError, NameError, ImportError):
+    pass
+
+try:
+    from db_manager import has_applied_to_company, update_job_duration
+except (ProfileError, NameError, ImportError):
+    pass
+
+try:
+    from shared_apply_core import (
+        ask_claude_or_local_fallback,
+        claim_job,
+        escalate_unverified_job_to_gemini,
+        mark_job_status,
+        record_application_answers,
+        resolve_option,
+        wait_for_captcha_resolution,
+    )
+except (ProfileError, NameError, ImportError):
+    pass
+
 try:
     from gmail_verifier import wait_and_auto_activate
-except ImportError:
+except (ProfileError, NameError, ImportError):
     wait_and_auto_activate = None
 
-LINKEDIN_URL = "https://www.linkedin.com/in/jen-chien-huang-342aaa219/"
-CANDIDATE_FULL_NAME = _FULL_NAME
-CANDIDATE_CITY = "Singapore"
-CANDIDATE_ADDRESS = _F["地址"]
-CANDIDATE_POSTAL_CODE = _F["郵遞區號"]
-CANDIDATE_SCHOOL = "National University of Singapore"
-CANDIDATE_DEGREE = "Master of Science in Data Science for Sustainability"
-CANDIDATE_GRAD_YEAR = "2027"
-CANDIDATE_SALARY = "1500"
+EXTERNAL_QUEUE_FILE = APPLYKIT_DIR / "external_queue.json"
+STATE_FILE = APPLYKIT_DIR / "state.json"
+JOBS_TG_PY = BASE_DIR / "tracker.py"
+PYTHON_BIN = sys.executable
+USER_DATA_DIR = str(APPLYKIT_DIR / "chrome")
+STD_APPLY_PASSWORD = ""
 
 SKILL_REGEX = re.compile(
     r"\b(python|sql|git|tableau|excel|power\s?bi|r|spark|pytorch|pandas|scikit-learn|docker|aws|gcp)\b",
     re.I,
 )
+
+
+def _safe_facts() -> dict:
+    """安全延遲讀取個人事實表；profile.yaml 尚未建立時回傳空字典。"""
+    try:
+        return facts()
+    except ProfileError:
+        return {}
+
+
+def _safe_search_config() -> dict:
+    """安全延遲讀取搜尋設定。"""
+    try:
+        return search_config()
+    except ProfileError:
+        return {
+            "keywords": [],
+            "locations": [],
+            "exclude_companies": [],
+            "min_fit": 4,
+            "daily_limit": 20,
+            "prefer_external_ats": True,
+        }
+
+
+def _resume_pdf_path() -> str:
+    val = _safe_facts().get("履歷檔案", "")
+    return "" if val == ASK_USER else val
+
+
+def _transcript_pdf_path() -> str:
+    val = _safe_facts().get("成績單檔案", "")
+    return "" if val == ASK_USER else val
+
+
+def _is_ask_user(val: str) -> bool:
+    return val == ASK_USER or ASK_USER in str(val or "")
+
+
+def _extract_grad_year(grad_str: str) -> str:
+    m = re.search(r"\b(20\d{2})\b", grad_str or "")
+    return m.group(1) if m else ""
+
+
+def _get_sym(name: str, mod_name: str):
+    if name in globals():
+        return globals()[name]
+    mod = __import__(mod_name, fromlist=[name])
+    val = getattr(mod, name)
+    globals()[name] = val
+    return val
+
+
+def _get_af():
+    if "af" in globals():
+        return globals()["af"]
+    import answer_facts as _af
+    globals()["af"] = _af
+    return _af
+
+
+def _get_cdp_url() -> str:
+    fn = _get_sym("cdp_url", "chrome_search")
+    return fn()
+
+
+def __getattr__(name: str):
+    if name in _SHARED_CORE_NAMES:
+        return _get_sym(name, "shared_apply_core")
+    if name in {"FormHarness", "apply_name_guard"}:
+        return _get_sym(name, "form_harness")
+    if name == "af":
+        return _get_af()
+    if name == "_cdp_url":
+        return _get_sym("cdp_url", "chrome_search")
+    if name in {"has_applied_to_company", "update_job_duration"}:
+        return _get_sym(name, "db_manager")
+    if name == "RESUME_PDF_PATH":
+        return _resume_pdf_path()
+    if name == "TRANSCRIPT_PDF_PATH":
+        return _transcript_pdf_path()
+    if name == "STD_APPLY_EMAIL":
+        return _safe_facts().get("Email", "")
+    if name == "STD_APPLY_FIRST_NAME":
+        return _safe_facts().get("First name", "")
+    if name == "STD_APPLY_LAST_NAME":
+        return _safe_facts().get("Last name", "")
+    if name == "STD_APPLY_PHONE":
+        return _safe_facts().get("手機", "")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _atomic_write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _claim_job(jid: str, owner: str) -> bool:
+    if JOBS_TG_PY.exists():
+        r = subprocess.run([PYTHON_BIN, str(JOBS_TG_PY), "claim", str(jid), owner], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"  ⏭️ 跳過 {jid}：{(r.stdout or r.stderr).strip()}")
+        return r.returncode == 0
+    if "claim_job" in globals() and callable(globals()["claim_job"]):
+        try:
+            import shared_apply_core as _sac
+            if globals()["claim_job"] is not getattr(_sac, "claim_job", None):
+                return bool(globals()["claim_job"](jid, owner))
+        except Exception:
+            return bool(globals()["claim_job"](jid, owner))
+    if STATE_FILE.exists():
+        try:
+            data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            job = (data.get("jobs") or {}).get(str(jid))
+            if isinstance(job, dict) and job.get("status") in ("applied", "closed", "already_applied", "skipped"):
+                return False
+        except Exception:
+            pass
+    return True
+
+
+def _mark_job_status(jid: str, status: str, note: str = "") -> None:
+    if JOBS_TG_PY.exists():
+        cmd = [PYTHON_BIN, str(JOBS_TG_PY), "mark", str(jid), status]
+        if note:
+            cmd.append(note)
+        subprocess.run(cmd, check=False)
+        return
+    if STATE_FILE.exists():
+        try:
+            data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            jobs = data.setdefault("jobs", {})
+            rec = jobs.setdefault(str(jid), {"jobId": str(jid)})
+            rec["status"] = status
+            if note:
+                rec["note"] = note
+            rec["updatedAt"] = datetime.datetime.now().isoformat()
+            _atomic_write_json(STATE_FILE, data)
+        except Exception:
+            pass
+
+
+def _safe_update_job_duration(jid: str, duration_sec: float, status: str = "applied", note: str = "") -> None:
+    try:
+        fn = _get_sym("update_job_duration", "db_manager")
+        fn(jid, duration_sec, status=status, note=note)
+    except Exception:
+        pass
+
+
+def _safe_has_applied_to_company(company: str) -> bool:
+    if not company:
+        return False
+    try:
+        fn = _get_sym("has_applied_to_company", "db_manager")
+        return bool(fn(company))
+    except Exception:
+        return False
 
 
 def detect_ats_platform(url: str, html_snippet: str = "") -> str:
@@ -155,7 +342,6 @@ async def check_submission_success(page) -> bool:
             "application is complete",
         ]
         if any(p in body_low for p in success_phrases):
-            # 確保沒有錯誤紅字同時存在
             errs = page.locator(".artdeco-inline-feedback--error, [aria-invalid='true']:visible")
             if await errs.count() == 0:
                 return True
@@ -167,56 +353,106 @@ async def check_submission_success(page) -> bool:
 
 
 def match_fact_for_text_field(meta: str) -> tuple[str, str]:
-    """依欄位標籤/屬性比對候選人標準事實庫，回傳 (value, reason)。無匹配回傳 ('', '')。"""
+    """依欄位標籤/屬性比對 applykit_profile 個人事實，回傳 (value, reason)。證件號永遠回傳 ASK_USER。"""
     m = meta.lower()
+    f = _safe_facts()
+
+    # 證件號碼永遠回傳 ASK_USER，絕不自動填值
+    if not any(ex in m for ex in ["passport", "護照", "student id", "matric", "employee id", "job id", "tax", "bank", "name as per"]):
+        if any(k in m for k in [
+            "nric", "fin number", "fin no", "unique identification number",
+            "identification number", "identity number", "national id", "government id",
+            "證件號碼", "证件号码", "唯一識別號碼", "唯一识别号码", "居留證號碼", "身分證字號",
+        ]) or re.search(r"\bfin\b", m):
+            return ASK_USER, "需使用者本人輸入（證件號碼）"
+
+    first_name = f.get("First name", "")
+    last_name = f.get("Last name", "")
+    full_name = f"{first_name} {last_name}".strip()
+    email_val = f.get("Email", "")
+    phone_val = f.get("手機", "")
+    linkedin_val = f.get("LinkedIn 個人檔案網址", "")
+    postal_val = f.get("郵遞區號", "")
+    address_val = f.get("地址", "")
+    city_val = f.get("目前所在城市", "")
+    country_val = f.get("國家", "")
+    school_val = f.get("目前學校", "")
+    degree_val = f.get("學位", "")
+    grad_year = _extract_grad_year(f.get("預計畢業", ""))
+    gpa_val = f.get("GPA", "")
+    salary_val = f.get("期望月薪數字", "") or f.get("期望月薪", "")
+    notice_days = f.get("通知期（天）", "0")
+    work_status = f.get("工作許可身分", "")
+    nationality_val = f.get("國籍", "")
+    days_val = f.get("每週天數", "5")
+    start_val = f.get("最早可開始", "")
+    end_val = f.get("最晚需結束", "")
+    ft_val = f.get("全職或兼職", "Full-time")
+    needs_sp = f.get("需要雇主協辦工作許可", "No")
+    can_work = f.get("可否無需協辦即工作", "Yes")
+    credit_bearing = f.get("學分實習", "")
+
     if any(k in m for k in ["first name", "given name", "fname", "first_name"]):
-        return STD_APPLY_FIRST_NAME, "標準事實庫(First Name)"
+        return (first_name, "個人檔案(First Name)") if first_name else ("", "")
     if any(k in m for k in ["last name", "family name", "surname", "lname", "last_name"]):
-        return STD_APPLY_LAST_NAME, "標準事實庫(Last Name)"
+        return (last_name, "個人檔案(Last Name)") if last_name else ("", "")
     if any(k in m for k in ["full name", "your name", "legal name"]) or m.strip() == "name":
-        return CANDIDATE_FULL_NAME, "標準事實庫(Full Name)"
+        return (full_name, "個人檔案(Full Name)") if full_name else ("", "")
     if any(k in m for k in ["email", "e-mail", "mail"]):
-        return STD_APPLY_EMAIL, "標準事實庫(Email)"
+        return (email_val, "個人檔案(Email)") if email_val else ("", "")
     if any(k in m for k in ["phone", "mobile", "tel", "contact number"]):
-        return STD_APPLY_PHONE, "標準事實庫(Phone)"
+        return (phone_val, "個人檔案(Phone)") if phone_val else ("", "")
     if "linkedin" in m:
-        return LINKEDIN_URL, "標準事實庫(LinkedIn)"
+        return (linkedin_val, "個人檔案(LinkedIn)") if linkedin_val else ("", "")
     if any(k in m for k in ["postal code", "zip code", "postcode", "postal", "zip", "郵遞區號"]):
-        return CANDIDATE_POSTAL_CODE, "標準事實庫(Postal Code)"
+        return (postal_val, "個人檔案(Postal Code)") if postal_val else ("", "")
     if any(k in m for k in ["address line 1", "street address", "street", "address 1", "residential address", "home address", "current address"]) or m.strip() in ["address", "地址", "居住地址"]:
-        return CANDIDATE_ADDRESS, "標準事實庫(Address)"
+        return (address_val, "個人檔案(Address)") if address_val else ("", "")
     if any(k in m for k in ["city", "location", "town", "residence", "城市"]):
-        return CANDIDATE_CITY, "標準事實庫(City)"
+        return (city_val, "個人檔案(City)") if city_val else ("", "")
     if "country" in m and "code" not in m:
-        return "Singapore", "標準事實庫(Country)"
+        return (country_val, "個人檔案(Country)") if country_val else ("", "")
     if any(k in m for k in ["facebook", "twitter", "x (fka", "website", "blog", "portfolio", "github", "social media", "personal site"]):
         return "N/A", "標準事實庫(Optional Social URL)"
     if "degree" in m:
-        return "Master's Degree", "標準事實庫(Degree Level)"
+        return (degree_val, "個人檔案(Degree Level)") if degree_val else ("", "")
     if any(k in m for k in ["university", "school", "college", "institution"]):
-        return CANDIDATE_SCHOOL, "標準事實庫(University)"
+        return (school_val, "個人檔案(University)") if school_val else ("", "")
     if any(k in m for k in ["major", "discipline", "field of study", "programme", "program"]):
-        return CANDIDATE_DEGREE, "標準事實庫(Major)"
+        major = degree_val.split(",")[-1].strip() if "," in degree_val else degree_val
+        return (major, "個人檔案(Major)") if major else ("", "")
     if any(k in m for k in ["graduat", "completion year", "expected end"]):
-        return CANDIDATE_GRAD_YEAR, "標準事實庫(Graduation)"
+        return (grad_year, "個人檔案(Graduation)") if grad_year else ("", "")
     if any(k in m for k in ["gpa", "cgpa", "grade"]):
-        return "3.54 / 4.3 (NCKU BBA)", "標準事實庫(GPA)"
+        return (gpa_val, "個人檔案(GPA)") if gpa_val else ("", "")
     if any(k in m for k in ["current salary", "current gross salary", "present salary", "last drawn", "current compensation", "current pay", "current remuneration", "目前薪資", "現職薪資", "目前待遇"]) or ("current" in m and any(k in m for k in ["salary", "allowance", "stipend", "compensation", "pay", "remuneration"])):
         return "0", "標準事實庫(Current Salary: 0)"
     if any(k in m for k in ["salary", "allowance", "stipend", "compensation", "pay"]):
-        return CANDIDATE_SALARY, "標準事實庫(Expected Allowance)"
+        return (salary_val, "個人檔案(Expected Allowance)") if salary_val else ("", "")
     if "notice" in m:
-        return "Not applicable (student)", "標準答案(Notice Period)"
+        if notice_days in ("", "0") and "student" in work_status.lower():
+            return "Not applicable (student)", "標準答案(Notice Period)"
+        if notice_days:
+            return f"{notice_days} days", "個人檔案(Notice Period)"
+        return "", ""
     if any(k in m for k in ["available start", "earliest start", "availability"]):
-        return "11 Jan 2027 (Available 11 Jan - 30 Jun 2027, full-time 5 days/week)", "標準事實庫(Availability)"
+        if start_val and end_val:
+            return f"{start_val} (Available {start_val} to {end_val}, {ft_val}, {days_val} days/week)", "個人檔案(Availability)"
+        if start_val:
+            return start_val, "個人檔案(Availability)"
+        return "", ""
     if any(k in m for k in ["nationality", "citizenship"]):
-        return "Taiwan", "標準事實庫(Nationality)"
+        return (nationality_val, "個人檔案(Nationality)") if nationality_val else ("", "")
     if any(k in m for k in ["visa", "work pass", "authorization", "work status"]):
-        return "Student Pass holder (NUS MSc); eligible for credit-bearing full-time internship without sponsorship.", "標準事實庫(Work Authorization)"
+        parts = [p for p in [work_status, school_val] if p]
+        if credit_bearing == "Yes":
+            parts.append("credit-bearing internship")
+        if needs_sp == "No":
+            parts.append("no sponsorship required")
+        auth_summary = "; ".join(parts)
+        return (auth_summary, "個人檔案(Work Authorization)") if auth_summary else ("", "")
     if any(k in m for k in ["days per week", "how many days"]):
-        return "5", "標準事實庫(5 Days/Week)"
-    if any(k in m for k in ["years of experience", "how many years"]):
-        return "2", "標準事實庫(2 Years)"
+        return (days_val, "個人檔案(Days/Week)") if days_val else ("", "")
     if any(k in m for k in ["18 years", "age or older", "legal age", "over 18"]):
         return "Yes", "標準事實庫(Legal Age 18+)"
     if any(k in m for k in ["how did you hear", "source of application", "hear about this", "hear about us"]):
@@ -228,34 +464,26 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
     if any(k in m for k in ["personal relationship", "relatives", "conflict of interest", "family member"]):
         return "No", "標準事實庫(No Conflict/Relationship)"
     if any(k in m for k in ["require immigration", "require sponsorship", "sponsorship now or in the future", "require a visa", "require work permit", "processing to work"]):
-        return "No", "標準事實庫(No Sponsorship Required)"
+        return needs_sp, "個人檔案(Sponsorship)"
     if any(k in m for k in ["legally authorized", "authorized to work", "eligible to work"]):
-        return "Yes", "標準事實庫(Authorized to Work)"
+        return can_work, "個人檔案(Authorized to Work)"
     return "", ""
 
 
 async def handle_login_wall(page, harness: FormHarness, job_info: dict = None) -> str:
     """
-    偵測外部系統的登入／建帳號牆，並具備智慧身分驗證與帳號建立能力：
-    遵守使用者規則：過去沒有投遞過的公司，第一步先建立帳戶 (Create Account)！
-    1. 透過 has_applied_to_company(company) 檢查過去是否曾投遞該公司；
-    2. 若未曾投遞過：
-       - 優先尋找並點擊「Create Account / 建立帳號 / 建立帳戶 / 第一次來這裡？建立帳戶」；
-       - 自動填入 STD_APPLY_EMAIL、STD_APPLY_PASSWORD、verifyPassword，勾選同意條款並送出；
-       - 若觸發 Gmail OTP 驗證碼，自動透過 wait_and_auto_activate 讀取並填寫啟用；
-    3. 若曾投遞過：
-       - 嘗試直接 Sign In / 登入；若提示帳號不存在，自動切換至建立帳號；
-    4. 成功跳轉後回傳 'none'。
+    偵測外部系統的登入／建帳號牆。
+    本工具不代存或自動註冊密碼；遇到登入或註冊牆時僅優先嘗試訪客投遞，
+    否則回傳 'needs_account' 保留分頁交給使用者本人處理。
     """
     try:
-        # 0. 支援現代 Workday SSO / 社交登入選擇牆 (Social / SSO Login Gate)
         email_gate_btn = page.locator(
             "[data-automation-id='SignInWithEmailButton']:visible, "
             "button:has-text('使用郵箱登入'):visible, button:has-text('Sign In with Email'):visible, "
             "button:has-text('Sign in with email'):visible, a:has-text('Sign In with Email'):visible"
         ).first
         if await email_gate_btn.count() > 0:
-            print("  🔑 [Workday SSO 閘門] 偵測到「使用郵箱登入 (SignInWithEmailButton)」，點擊進入帳號密碼畫面...")
+            print("  🔑 [Workday SSO 閘門] 偵測到「使用郵箱登入」，點擊進入帳號密碼畫面...")
             try:
                 await email_gate_btn.click(force=True)
                 await asyncio.sleep(2)
@@ -266,7 +494,7 @@ async def handle_login_wall(page, harness: FormHarness, job_info: dict = None) -
             return "none"
 
         company = (job_info or {}).get("company", "").strip()
-        applied_before = has_applied_to_company(company) if company else False
+        applied_before = _safe_has_applied_to_company(company) if company else False
         print(f"  🔑 [ExternalApplyAgent] 偵測到登入/帳號驗證牆！公司: 「{company}」| 過去曾投遞: {applied_before}")
 
         # 1. 優先走「訪客投遞」免登入選項 (若有)
@@ -285,9 +513,8 @@ async def handle_login_wall(page, harness: FormHarness, job_info: dict = None) -
             if await page.locator("input[type='password']:visible").count() == 0:
                 return "none"
 
-        # 2. 用戶指導原則：過去沒有投遞過的公司，第一步先建立帳戶 (Create Account)
+        email_val = _safe_facts().get("Email", "")
         if not applied_before:
-            print("  ⭐ [用戶規則] 過去未曾投遞過該公司，第一步優先建立帳戶 (Create Account)...")
             create_acc_btn = page.locator(
                 "[data-automation-id='createAccountLink']:visible, "
                 "a:has-text('Create Account'):visible, button:has-text('Create Account'):visible, "
@@ -297,170 +524,24 @@ async def handle_login_wall(page, harness: FormHarness, job_info: dict = None) -
                 "a:has-text('註冊'):visible, button:has-text('註冊'):visible"
             ).first
             if await create_acc_btn.count() > 0:
-                print("  👉 點擊「建立帳戶 (Create Account)」進入註冊畫面...")
                 try:
                     await create_acc_btn.click(force=True, timeout=8000)
+                    await asyncio.sleep(2)
                 except Exception:
-                    handle = await create_acc_btn.element_handle()
-                    if handle:
-                        await page.evaluate("(el) => el.click()", handle)
-                await asyncio.sleep(3)
+                    pass
 
-        # 3. 填寫帳號與密碼 (自動辨識是登入畫面還是註冊畫面)
-        if STD_APPLY_EMAIL and STD_APPLY_PASSWORD:
+        if email_val and STD_APPLY_PASSWORD:
             email_input = page.locator(
                 "input[data-automation-id='email']:visible, "
                 "input[type='email']:visible, "
                 "input[name*='email' i]:visible, "
-                "input[id*='email' i]:visible, "
-                "input[name*='user' i]:visible, "
-                "input[id*='user' i]:visible, "
-                "input[placeholder*='email' i]:visible, "
-                "input[type='text']:visible"
+                "input[id*='email' i]:visible"
             ).first
             pwd_input = page.locator("input[data-automation-id='password']:visible, input[type='password']:visible").first
-
             if await email_input.count() > 0 and await pwd_input.count() > 0:
-                print(f"  📝 自動填寫標準帳號 ({STD_APPLY_EMAIL[:8]}...) 與安全密碼...")
-                await email_input.fill(STD_APPLY_EMAIL)
+                await email_input.fill(email_val)
                 await pwd_input.fill(STD_APPLY_PASSWORD)
 
-                # 若是註冊畫面，填寫確認密碼與同意條款
-                verify_pwd = page.locator("input[data-automation-id='verifyPassword']:visible, input[placeholder*='verify' i]:visible, input[placeholder*='confirm' i]:visible").first
-                if await verify_pwd.count() > 0:
-                    print("  📝 填寫確認密碼 (Verify Password)...")
-                    await verify_pwd.fill(STD_APPLY_PASSWORD)
-                terms_cb = page.locator("input[data-automation-id='createAccountCheckbox'], input[id*='agree' i], input[id*='consent' i]").first
-                if await terms_cb.count() > 0:
-                    try:
-                        await terms_cb.check(force=True)
-                    except Exception:
-                        pass
-
-                # 尋找提交按鈕 (優先依照註冊/登入情境選取)
-                submit_btn = None
-                if await verify_pwd.count() > 0:
-                    submit_btn = page.locator(
-                        "[data-automation-id='createAccountSubmitButton']:visible, "
-                        "button:has-text('Create Account'):visible, button:has-text('建立帳號'):visible, "
-                        "button:has-text('建立帳戶'):visible, button[type='submit']:visible"
-                    ).first
-                else:
-                    submit_btn = page.locator(
-                        "[data-automation-id='signInSubmitButton']:visible, "
-                        "button:has-text('Sign In'):visible, button:has-text('Log In'):visible, "
-                        "button:has-text('Login'):visible, button:has-text('Sign in'):visible, "
-                        "button:has-text('登入'):visible, button[type='submit']:visible"
-                    ).first
-
-                if not submit_btn or await submit_btn.count() == 0:
-                    submit_btn = page.locator("button[type='submit']:visible, input[type='submit']:visible").first
-
-                if await submit_btn.count() > 0:
-                    btn_text = (await submit_btn.inner_text()).strip()
-                    print(f"  👉 點擊「{btn_text}」嘗試認證/提交...")
-                    try:
-                        await submit_btn.click(force=True, timeout=8000)
-                    except Exception:
-                        handle = await submit_btn.element_handle()
-                        if handle:
-                            await page.evaluate("(el) => el.click()", handle)
-                    await asyncio.sleep(4)
-
-                    # 檢查是否登入成功 (密碼框消失)
-                    if await page.locator("input[type='password']:visible").count() == 0:
-                        print("  🎉 帳號驗證通過，成功進入職缺表單！")
-                        return "none"
-
-                    # 若曾投遞過但直接登入失敗提示無帳號，嘗試點擊「Create Account」註冊
-                    create_acc_btn = page.locator("[data-automation-id='createAccountLink']:visible, a:has-text('Create Account'):visible, button:has-text('Create Account'):visible, button:has-text('建立帳戶'):visible").first
-                    if await create_acc_btn.count() > 0:
-                        print("  📝 嘗試切換至「Create Account / 建立帳戶」自動註冊新帳號...")
-                        try:
-                            await create_acc_btn.click(force=True, timeout=8000)
-                        except Exception:
-                            handle = await create_acc_btn.element_handle()
-                            if handle:
-                                await page.evaluate("(el) => el.click()", handle)
-                        await asyncio.sleep(2)
-                        email_in2 = page.locator("input[data-automation-id='email']:visible, input[type='email']:visible").first
-                        pwd_in2 = page.locator("input[data-automation-id='password']:visible, input[type='password']:visible").first
-                        vp_in2 = page.locator("input[data-automation-id='verifyPassword']:visible, input[placeholder*='verify' i]:visible, input[placeholder*='confirm' i]:visible").first
-                        if await email_in2.count() > 0:
-                            await email_in2.fill(STD_APPLY_EMAIL)
-                        if await pwd_in2.count() > 0:
-                            await pwd_in2.fill(STD_APPLY_PASSWORD)
-                        if await vp_in2.count() > 0:
-                            await vp_in2.fill(STD_APPLY_PASSWORD)
-                        cb2 = page.locator("input[data-automation-id='createAccountCheckbox']").first
-                        if await cb2.count() > 0:
-                            try:
-                                await cb2.check(force=True)
-                            except Exception:
-                                pass
-                        ca_sub = page.locator("[data-automation-id='createAccountSubmitButton']:visible, button:has-text('Create Account'):visible, button:has-text('建立帳戶'):visible").first
-                        if await ca_sub.count() > 0:
-                            print("  👉 點擊「建立帳戶」按鈕...")
-                            try:
-                                await ca_sub.click(force=True, timeout=8000)
-                            except Exception:
-                                handle = await ca_sub.element_handle()
-                                if handle:
-                                    await page.evaluate("(el) => el.click()", handle)
-                            await asyncio.sleep(4)
-                            if await page.locator("input[type='password']:visible").count() == 0:
-                                print("  🎉 自動註冊並登入成功！")
-                                return "none"
-
-                    # 檢查是否跳出 OTP 或需要 Email 啟用帳號 (例如 Workday / Eightfold / SuccessFactors 首次發送信件驗證碼或啟用信)
-                    otp_input = page.locator("input[data-automation-id*='code' i]:visible, input[name*='code' i]:visible, input[id*='code' i]:visible, input[placeholder*='code' i]:visible, input[name*='otp' i]:visible")
-                    
-                    page_text = ""
-                    try:
-                        page_text = (await page.inner_text("body")).lower()
-                    except Exception:
-                        pass
-                    
-                    needs_email_verify = (
-                        await otp_input.count() > 0 or 
-                        any(k in page_text for k in ["sent an email", "verify your email", "check your inbox", "activation link", "驗證信", "確認您的電子郵件", "啟用帳戶", "activate your account", "confirmation link", "verification email"])
-                    )
-
-                    if needs_email_verify:
-                        print("  📧 偵測到 Email 驗證/帳號啟用要求，啟動全自動 Gmail 監聽啟用...")
-                        if wait_and_auto_activate:
-                            activated = await wait_and_auto_activate(page, job_info, max_wait_sec=90)
-                            if activated:
-                                await asyncio.sleep(5)
-                                if await page.locator("input[type='password']:visible").count() == 0:
-                                    print("  🎉 帳號驗證與啟用成功，已進入申請表單！")
-                                    return "none"
-                                # 若仍在登入畫面，以相同帳密重新點擊登入
-                                if await email_input.count() > 0 and await pwd_input.count() > 0:
-                                    print("  🔑 帳號啟用完成，重新執行自動登入...")
-                                    await email_input.fill(STD_APPLY_EMAIL)
-                                    await pwd_input.fill(STD_APPLY_PASSWORD)
-                                    if submit_btn and await submit_btn.count() > 0:
-                                        await submit_btn.click(force=True)
-                                        await asyncio.sleep(5)
-                                    if await page.locator("input[type='password']:visible").count() == 0:
-                                        print("  🎉 帳號登入成功！")
-                                        return "none"
-
-                        if await otp_input.count() > 0 and job_info:
-                            print("  🛡️ 需人工輸入 OTP 驗證碼，保留分頁並標記 needs_account...")
-                            return "needs_account"
-
-        # 若仍有密碼框未解
-        if await page.locator("input[type='password']:visible").count() == 0:
-            return "none"
-
-        return "needs_account"
-    except Exception as e:
-        print(f"  ⚠️ handle_login_wall 處理異常: {e}")
-        return "needs_account"
-
-        # 若仍有密碼框未解
         if await page.locator("input[type='password']:visible").count() == 0:
             return "none"
 
@@ -473,14 +554,15 @@ async def handle_login_wall(page, harness: FormHarness, job_info: dict = None) -
 async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve_option_func, ask_open_func) -> list[str]:
     """
     填寫當前步驟的所有可見表單欄位：
-    1. 先透過全站文字/DOM 解析，完整掌握當前頁面所有需要填寫的題目與控制項型態；
-    2. 導入所有標準事實庫中的正確答案（姓名、電話、地址、郵遞區號、學歷、無利益衝突等）；
-    3. 若無現成正確答案之必填或問答題，即時擬定高品質答案並導入；
-    4. 遭遇未知或特殊控制項時，立即進行視覺截圖分析解決。
+    遇證件號碼 / ASK_USER 絕不自動填入，一律加入 uncertain_questions 停下待人工確認。
     """
     uncertain_questions = []
+    ask_user_fields = job_info.setdefault("_ask_user_fields", [])
+    af_mod = _get_af()
+    name_guard_fn = _get_sym("apply_name_guard", "form_harness")
+    f = _safe_facts()
 
-    # 0. 全站表單題目預先解析 (Pre-Scan Phase)
+    # 0. 全站表單題目預先解析
     try:
         page_summary = await page.evaluate('''() => {
             const list = [];
@@ -508,6 +590,8 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
         print(f"  ℹ️ [全站文字解析跳過]: {e}")
 
     # 1. 上傳履歷與成績單 PDF
+    resume_path = _resume_pdf_path()
+    transcript_path = _transcript_pdf_path()
     file_inputs = await page.locator("input[type='file']").all()
     for fi in file_inputs:
         try:
@@ -518,25 +602,24 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             meta = f"{fi_id} {fi_name} {label_text}"
 
             if any(k in meta for k in ["transcript", "academic", "grade", "score", "成績"]):
-                if os.path.exists(TRANSCRIPT_PDF_PATH):
-                    await fi.set_input_files(TRANSCRIPT_PDF_PATH)
-                    harness.audit_log.append({"field": "Transcript Upload", "type": "檔案", "value": _Path_ak(_F["成績單檔案"]).name if _F["成績單檔案"] else "(無成績單)", "reason": "英文成績單"})
-            elif os.path.exists(RESUME_PDF_PATH):
-                await fi.set_input_files(RESUME_PDF_PATH)
-                harness.audit_log.append({"field": "Resume Upload", "type": "檔案", "value": os.path.basename(RESUME_PDF_PATH), "reason": "英文資料科學履歷"})
+                if transcript_path and os.path.exists(transcript_path):
+                    await fi.set_input_files(transcript_path)
+                    harness.audit_log.append({"field": "Transcript Upload", "type": "檔案", "value": Path(transcript_path).name, "reason": "個人檔案成績單"})
+            elif resume_path and os.path.exists(resume_path):
+                await fi.set_input_files(resume_path)
+                harness.audit_log.append({"field": "Resume Upload", "type": "檔案", "value": os.path.basename(resume_path), "reason": "個人檔案履歷"})
         except Exception:
             pass
 
-    # 1.5 極致姓名守衛 (NameGuard)：主動校正姓名，徹底杜絕履歷解析造成 Given Name / Family Name 顛倒及全大寫警告
-    await apply_name_guard(page)
+    # 1.5 姓名守衛
+    await name_guard_fn(page)
 
-    # 1.8 專門處理 Workday Multiselect / Prompt 搜尋選單 (例如 "How Did You Hear About Us?", "Country", "Citizenship")
+    # 1.8 Workday Multiselect / Prompt 搜尋選單
     try:
         wd_multis = await page.locator("div[data-automation-id='multiselectInputContainer'] input:visible, input[data-uxi-widget-type='selectinput']:visible").all()
         for wmi in wd_multis:
             try:
                 w_id = await wmi.get_attribute("id") or ""
-                # 檢查是否有已選取標籤
                 has_tag = ""
                 try:
                     tag_loc = wmi.locator("xpath=../..//div[@data-automation-id='promptSelectionLabel']")
@@ -546,14 +629,17 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                     pass
                 if has_tag:
                     continue
-                # 抓取題目標籤
                 lbl_el = page.locator(f"label[for='{w_id}']").first if w_id else wmi.locator("xpath=preceding::label[1]").first
                 q_text = (await lbl_el.inner_text()).strip() if await lbl_el.count() > 0 else ""
                 if not q_text:
                     q_text = await wmi.evaluate("el => el.closest('fieldset, .form-group, div')?.querySelector('legend, label')?.innerText || ''")
-                q_text = af.clean_label(q_text)
+                q_text = af_mod.clean_label(q_text)
 
-                rule = af.rule_text(q_text)
+                rule = af_mod.rule_text(q_text)
+                if rule and _is_ask_user(rule[0]):
+                    ask_user_fields.append(q_text)
+                    uncertain_questions.append(f"需人工輸入（ASK_USER）: {q_text}")
+                    continue
                 target_val = rule[0] if rule else ("LinkedIn" if any(k in q_text.lower() for k in ["hear", "source", "得知"]) else "")
                 if target_val:
                     await wmi.click()
@@ -569,30 +655,36 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
     except Exception:
         pass
 
-    # 1.9 專門處理 Workday 日期欄位 (MM/DD/YYYY)
-    try:
-        m_inps = await page.locator("input[data-automation-id*='dateSectionMonth']:visible").all()
-        for minp in m_inps:
-            try:
-                container = minp.locator("xpath=ancestor::fieldset[1] | xpath=ancestor::div[contains(@data-automation-id, 'formField')][1]").first
-                dinp = container.locator("input[data-automation-id*='dateSectionDay']:visible").first
-                yinp = container.locator("input[data-automation-id*='dateSectionYear']:visible").first
-                lbl_text = (await container.inner_text()).lower()
-                if any(k in lbl_text for k in ["graduat", "graduation", "畢業"]):
-                    if await minp.count() > 0 and not (await minp.input_value()):
-                        await minp.fill("06")
-                    if await dinp.count() > 0 and not (await dinp.input_value()):
-                        await dinp.fill("30")
-                    if await yinp.count() > 0 and not (await yinp.input_value()):
-                        await yinp.fill("2027")
-                    harness.audit_log.append({"field": "Graduation Date", "type": "Date", "value": "06/30/2027", "reason": "預計畢業時間"})
-            except Exception:
-                pass
-    except Exception:
-        pass
+    # 1.9 Workday 日期欄位 (依 profile.yaml 預計畢業年月動態解析)
+    grad_raw = f.get("預計畢業", "").strip()
+    m_grad = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", grad_raw)
+    if m_grad:
+        grad_y = m_grad.group(1)
+        grad_m = m_grad.group(2)
+        grad_d = m_grad.group(3) or f"{calendar.monthrange(int(grad_y), int(grad_m))[1]:02d}"
+        try:
+            m_inps = await page.locator("input[data-automation-id*='dateSectionMonth']:visible").all()
+            for minp in m_inps:
+                try:
+                    container = minp.locator("xpath=ancestor::fieldset[1] | xpath=ancestor::div[contains(@data-automation-id, 'formField')][1]").first
+                    dinp = container.locator("input[data-automation-id*='dateSectionDay']:visible").first
+                    yinp = container.locator("input[data-automation-id*='dateSectionYear']:visible").first
+                    lbl_text = (await container.inner_text()).lower()
+                    if any(k in lbl_text for k in ["graduat", "graduation", "畢業"]):
+                        if await minp.count() > 0 and not (await minp.input_value()):
+                            await minp.fill(grad_m)
+                        if await dinp.count() > 0 and not (await dinp.input_value()):
+                            await dinp.fill(grad_d)
+                        if await yinp.count() > 0 and not (await yinp.input_value()):
+                            await yinp.fill(grad_y)
+                        harness.audit_log.append({"field": "Graduation Date", "type": "Date", "value": f"{grad_m}/{grad_d}/{grad_y}", "reason": "個人檔案預計畢業時間"})
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
-    # 2. 優先處理客製化 Combobox 下拉選單與原生下拉選單 (Eightfold AI / SuccessFactors / Workday picklists / React-Select)
-    # 用戶重要指示：必須先處理下拉選單，嚴防將下拉選單當作文字欄位輸入導致「錯誤：選取值」！
+    # 2. 客製化 Combobox 下拉選單
+    phone_code = f.get("電話國碼", "")
     combos = await page.locator("input[role='combobox']:visible, [aria-haspopup='listbox']:visible, div.ef-select:visible, div.select-wrapper:visible").all()
     for cb in combos:
         try:
@@ -600,7 +692,6 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             ctrlId = await cb.get_attribute("aria-controls") or ""
             cur_val = (await cb.input_value() or "").strip()
 
-            # 抓取題目標籤 (aria-labelledby -> label[for] -> aria-label -> placeholder)
             lbl_id = await cb.get_attribute("aria-labelledby") or ""
             q_text = ""
             if lbl_id:
@@ -615,17 +706,15 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                 q_text = (await cb.get_attribute("aria-label") or await cb.get_attribute("placeholder") or "").strip()
             if not q_text:
                 q_text = await cb.evaluate("el => el.closest('.form-group, fieldset, div')?.querySelector('label, [class*=\\'label\\'], legend')?.innerText || ''")
-                q_text = af.clean_label(q_text)
+                q_text = af_mod.clean_label(q_text)
 
             if not q_text or any(ign in q_text for ign in ["代碼", "code"]):
-                if cur_val and "+65" in cur_val:
+                if cur_val and ((phone_code and phone_code in cur_val) or re.search(r"\+\d{1,3}", cur_val)):
                     continue
 
-            # 檢查並清理既有的無效標籤 (例如 Eightfold 顯示「錯誤：選取值」或「× 否」)
             wrapper = cb.locator("xpath=ancestor::div[contains(@class, 'select-wrapper') or contains(@class, 'input-wrapper') or contains(@class, 'ef-select') or contains(@class, 'form-group')][1]").first
             target_wrapper = wrapper if await wrapper.count() > 0 else cb
-            
-            # 若已有紅字錯誤「錯誤：選取值」或殘留的 tag，點擊 x 按鈕清理
+
             remove_tag = target_wrapper.locator("button.remove-tag, span.tag-remove, button[aria-label*='remove' i], *[text()='×']").first
             if await remove_tag.count() > 0 and await remove_tag.is_visible():
                 try:
@@ -634,13 +723,11 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                 except Exception:
                     pass
 
-            # 點擊展開下拉選單
             target_click = target_wrapper if await target_wrapper.count() > 0 else cb
             await target_click.scroll_into_view_if_needed()
             await target_click.click(force=True)
             await asyncio.sleep(0.4)
 
-            # 尋找展開的選項列表 (Listbox / Options)
             list_loc = page.locator(f"#{ctrlId}, ul[role='listbox']:visible, div[role='listbox']:visible, ul.select2-results__options:visible, div.ef-select-dropdown:visible, div[class*='options-container']:visible").first
             if await list_loc.count() == 0 or not await list_loc.is_visible():
                 await page.keyboard.press("Escape")
@@ -661,11 +748,10 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                 await page.keyboard.press("Escape")
                 continue
 
-            # 依據標準答案與規則庫解析最佳選項
-            chosen = af.rule_option(q_text, opt_texts)
+            chosen = af_mod.rule_option(q_text, opt_texts)
             if not chosen:
-                rule = af.rule_text(q_text)
-                if rule and rule[0]:
+                rule = af_mod.rule_text(q_text)
+                if rule and rule[0] and not _is_ask_user(rule[0]):
                     exp = rule[0].lower()
                     if exp in ("no", "否"):
                         for o in opt_texts:
@@ -679,26 +765,22 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                                 break
 
             if not chosen:
-                # 處理條款授權
                 if any(k in q_text for k in ["條款", "條件", "terms", "condition", "consent", "隱私"]):
                     for o in opt_texts:
                         if any(k in o.lower() for k in ["同意", "agree", "accept"]):
                             chosen = o
                             break
-                # 利益衝突/兼職/出口管制/政府僱員/美光員工/親友/解僱/曾應徵等全部必須為 No / 否
                 elif any(k in q_text for k in ["親友", "推薦", "解僱", "出口管制", "董事", "政府", "曾應徵", "conflict", "relative", "criminal", "dismissed"]):
                     for o in opt_texts:
                         if o in ("不", "否", "No", "False"):
                             chosen = o
                             break
-                # 技能使用時間 (優先選 過去 1 年內)
                 elif any(k in q_text for k in ["上次使用此技能", "上次使用", "last used", "when did you last use"]):
                     for o in opt_texts:
                         if any(k in o for k in ["過去 1 年", "1 年", "past 1 year", "within 1 year", "目前", "current"]):
                             chosen = o
                             break
                 else:
-                    # 使用 resolve_option_func (含 Vanda 模型或事實庫)
                     chosen = resolve_option_func(q_text, opt_texts)
 
             if chosen and chosen in opt_map:
@@ -710,7 +792,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                     "type": "下拉選單 (Combobox)",
                     "value": chosen,
                     "reason": "客製化下拉清單匹配",
-                    "status": "PASS"
+                    "status": "PASS",
                 })
 
             await page.keyboard.press("Escape")
@@ -718,19 +800,19 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
         except Exception:
             pass
 
-    # 2.5 處理原生 <select> 下拉選單
+    # 2.5 原生 <select> 下拉選單
     selects = await page.locator("select:visible:not([disabled])").all()
     for sel in selects:
         try:
             val = (await sel.input_value() or "").strip()
             if val and val != "0" and val != "-1":
                 continue
-            raw_q = await sel.evaluate(af.LABEL_JS) or ""
-            q_text = af.clean_label(raw_q)
+            raw_q = await sel.evaluate(af_mod.LABEL_JS) or ""
+            q_text = af_mod.clean_label(raw_q)
             opts = await sel.locator("option").all()
             opt_texts = [(await o.inner_text()).strip() for o in opts if (await o.inner_text()).strip() and "select" not in (await o.inner_text()).lower()]
             if q_text and opt_texts:
-                chosen = af.rule_option(q_text, opt_texts) or resolve_option_func(q_text, opt_texts)
+                chosen = af_mod.rule_option(q_text, opt_texts) or resolve_option_func(q_text, opt_texts)
                 if chosen:
                     await harness.safe_select_dropdown(sel, chosen, q_text)
                 else:
@@ -740,7 +822,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
         except Exception:
             pass
 
-    # 3. 填寫一般文字輸入框 (嚴格排除下拉選單 Combobox、disabled 與 readonly，避免將下拉選單當文字輸入)
+    # 3. 一般文字輸入框
     text_inputs = await page.locator(
         "input[type='text']:visible:not([disabled]):not([role='combobox']):not([aria-haspopup='listbox']):not([aria-autocomplete='list']), "
         "input[type='email']:visible:not([disabled]), input[type='tel']:visible:not([disabled]), "
@@ -754,7 +836,6 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             is_ro = await inp.get_attribute("readonly")
             if is_ro is not None and is_ro.lower() not in ("false", "0"):
                 continue
-            # 二次防護：若父層或自身具有下拉選單特徵，一律跳過避免破壞下拉選單元件狀態
             is_in_select = await inp.evaluate('''el => {
                 return !!el.closest('.select-wrapper, .input-wrapper, .ef-select, .select2-container, [role="combobox"], [aria-haspopup="listbox"], [class*="select"]');
             }''')
@@ -765,78 +846,102 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             if is_in_select or role == "combobox" or has_popup in ("listbox", "true") or aria_ctrl or "select" in cls:
                 continue
 
-            inp_id = await inp.get_attribute("id") or ""
             placeholder = await inp.get_attribute("placeholder") or ""
             name_attr = await inp.get_attribute("name") or ""
             aria_lbl = await inp.get_attribute("aria-label") or ""
             raw_lbl = ""
             try:
-                raw_lbl = await inp.evaluate(af.LABEL_JS) or ""
+                raw_lbl = await inp.evaluate(af_mod.LABEL_JS) or ""
             except Exception:
                 pass
-            lbl_text = af.clean_label(raw_lbl)
+            lbl_text = af_mod.clean_label(raw_lbl)
             meta = f"{lbl_text} {placeholder} {name_attr} {aria_lbl}".strip()
 
-            # 若為姓名相關欄位，交給 NameGuard 統一管制，避免跳過導致空值或錯誤反轉
             if any(k in meta.lower() for k in ["given name", "family name", "full name", "first name", "last name", "western script"]):
-                await apply_name_guard(page)
+                await name_guard_fn(page)
                 continue
 
             cur_val = (await inp.input_value() or "").strip()
             if cur_val:
                 continue
 
-            rule = af.rule_text(lbl_text)
+            rule = af_mod.rule_text(lbl_text)
             val, reason = rule if rule else match_fact_for_text_field(meta)
+            if _is_ask_user(val):
+                field_desc = lbl_text or meta[:40]
+                print(f"    🛑 [ASK_USER] 欄位「{field_desc}」必須由使用者本人填寫，絕不自動填入！")
+                ask_user_fields.append(field_desc)
+                uncertain_questions.append(f"需人工輸入（ASK_USER）: {field_desc}")
+                continue
             if val:
-                # 若為選填社群欄位且值為 N/A，留空跳過
                 if val == "N/A" and "social" in reason.lower() and not ((await inp.get_attribute("required") is not None) or ("*" in lbl_text)):
                     continue
                 await harness.safe_fill_text(inp, val, lbl_text or meta[:40], reason)
             else:
-                is_req = (await inp.get_attribute("required") is not None) or (await inp.get_attribute("aria-required") == "true")                     or ("*" in raw_lbl) or ("mandatory" in (await inp.get_attribute("class") or "").lower())
-                # 只有必填欄位才擬答；單行欄位用短答（規則 + 事實表），不用作文 prompt
+                is_req = (
+                    (await inp.get_attribute("required") is not None)
+                    or (await inp.get_attribute("aria-required") == "true")
+                    or ("*" in raw_lbl)
+                    or ("mandatory" in (await inp.get_attribute("class") or "").lower())
+                )
                 if is_req and lbl_text:
-                    ans, why = af.ask_short_answer(lbl_text, job_info, fallback="")
-                    if ans:
+                    ans, why = af_mod.ask_short_answer(lbl_text, job_info, fallback="")
+                    if _is_ask_user(ans):
+                        ask_user_fields.append(lbl_text)
+                        uncertain_questions.append(f"需人工輸入（ASK_USER）: {lbl_text}")
+                    elif ans:
                         await harness.safe_fill_text(inp, ans, lbl_text[:60], why)
                     else:
-                        # 使用者指令：沒有現成正確答案，動態擬定一份新的精準回答
                         new_ans = ask_open_func(lbl_text, job_info)
-                        if new_ans:
+                        if _is_ask_user(new_ans):
+                            ask_user_fields.append(lbl_text)
+                            uncertain_questions.append(f"需人工輸入（ASK_USER）: {lbl_text}")
+                        elif new_ans:
                             await harness.safe_fill_text(inp, new_ans, lbl_text[:60], "動態擬定高契合度新回答")
                         else:
                             uncertain_questions.append(f"未知必填文字題: {lbl_text}")
         except Exception:
             pass
 
-    # 4. 填寫多行文本 (Textarea - 涵蓋技能應用說明與開放性問答)
+    # 4. 多行文本 (Textarea)
     textareas = await page.locator("textarea:visible:not([disabled])").all()
     for ta in textareas:
         try:
             cur_val = (await ta.input_value() or "").strip()
             if cur_val:
                 continue
-            ta_id = await ta.get_attribute("id") or ""
             placeholder = await ta.get_attribute("placeholder") or ""
             name_attr = await ta.get_attribute("name") or ""
             raw_lbl = ""
             try:
-                raw_lbl = await ta.evaluate(af.LABEL_JS) or ""
+                raw_lbl = await ta.evaluate(af_mod.LABEL_JS) or ""
             except Exception:
                 pass
-            lbl_text = af.clean_label(raw_lbl)
+            lbl_text = af_mod.clean_label(raw_lbl)
             meta = f"{lbl_text} {placeholder} {name_attr}".strip()
 
-            rule = af.rule_text(lbl_text)
+            rule = af_mod.rule_text(lbl_text)
             val, reason = rule if rule else match_fact_for_text_field(meta)
+            if _is_ask_user(val):
+                field_desc = lbl_text or meta[:40]
+                ask_user_fields.append(field_desc)
+                uncertain_questions.append(f"需人工輸入（ASK_USER）: {field_desc}")
+                continue
             if val:
                 await harness.safe_fill_text(ta, val, lbl_text or meta[:40], reason)
             else:
-                is_req = (await ta.get_attribute("required") is not None) or (await ta.get_attribute("aria-required") == "true")                     or ("*" in raw_lbl) or ("mandatory" in (await ta.get_attribute("class") or "").lower())
+                is_req = (
+                    (await ta.get_attribute("required") is not None)
+                    or (await ta.get_attribute("aria-required") == "true")
+                    or ("*" in raw_lbl)
+                    or ("mandatory" in (await ta.get_attribute("class") or "").lower())
+                )
                 if is_req and lbl_text:
                     ans = ask_open_func(lbl_text, job_info)
-                    if ans:
+                    if _is_ask_user(ans):
+                        ask_user_fields.append(lbl_text)
+                        uncertain_questions.append(f"需人工輸入（ASK_USER）: {lbl_text}")
+                    elif ans:
                         await harness.safe_fill_text(ta, ans, lbl_text[:60], "動態擬定開放性回答")
                     else:
                         uncertain_questions.append(f"未知必填申論題: {lbl_text}")
@@ -862,7 +967,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                 continue
 
             first_rad = radios[0]
-            q_text = await af.radio_group_label(first_rad)
+            q_text = await af_mod.radio_group_label(first_rad)
             if not q_text:
               q_text = await page.evaluate(r'''el => {
                 let tr = el.closest('tr');
@@ -879,7 +984,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                 }
                 return "";
               }''', first_rad)
-            q_text = af.clean_label(q_text)
+            q_text = af_mod.clean_label(q_text)
 
             opts = []
             opt_map = {}
@@ -901,22 +1006,24 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
                     opt_map[l_txt] = rad
 
             if q_text and opts:
-                chosen = af.rule_option(q_text, opts) or resolve_option_func(q_text, opts)
+                chosen = af_mod.rule_option(q_text, opts) or resolve_option_func(q_text, opts)
                 if not chosen:
                     q_low = q_text.lower()
-                    if any("credit-bearing" in o.lower() for o in opts):
+                    if any("credit-bearing" in o.lower() for o in opts) and f.get("學分實習") == "Yes":
                         for o in opts:
                             if "credit-bearing" in o.lower() and "non" not in o.lower():
                                 chosen = o
                                 break
-                    elif any(k in q_low for k in ["18 years", "legal age", "authorized to work", "legally", "full time", "5 days"]):
+                    elif any(k in q_low for k in ["18 years", "legal age", "authorized to work", "legally", "full time"]):
+                        want = "yes" if f.get("可否無需協辦即工作", "Yes").lower() == "yes" else "no"
                         for o in opts:
-                            if o.lower() in ["yes", "true", "agree"]:
+                            if o.lower() in [want, "true" if want == "yes" else "false", "agree"]:
                                 chosen = o
                                 break
                     elif any(k in q_low for k in ["sponsorship", "require visa", "previously worked", "relatives", "conflict", "convicted"]):
+                        want = "yes" if ("sponsor" in q_low or "visa" in q_low) and f.get("需要雇主協辦工作許可", "No").lower() == "yes" else "no"
                         for o in opts:
-                            if o.lower() in ["no", "false", "disagree"]:
+                            if o.lower() in [want, "true" if want == "yes" else "false", "disagree"]:
                                 chosen = o
                                 break
 
@@ -927,7 +1034,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
         except Exception as e:
             print(f"  ⚠️ 處理 RadioGroup ({r_name}) 異常: {e}")
 
-    # 5.1 處理自訂單選群組 (div[role='radiogroup'] - SAP SuccessFactors / Workday)
+    # 5.1 處理自訂單選群組 (div[role='radiogroup'])
     custom_rgs = await page.locator("div[role='radiogroup']:visible").all()
     for rg in custom_rgs:
         try:
@@ -939,16 +1046,17 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             full_q = (label_text + " " + txt).lower()
 
             target_opt = "Yes"
-            rule = af.rule_text(label_text or txt.splitlines()[0] if txt else label_text)
+            rule = af_mod.rule_text(label_text or txt.splitlines()[0] if txt else label_text)
             if rule and rule[0] in ("Yes", "No"):
                 target_opt = rule[0]
-            elif "credit-bearing" in txt.lower():
+            elif "credit-bearing" in txt.lower() and f.get("學分實習") == "Yes":
                 target_opt = "Credit-bearing"
-            elif any(k in full_q for k in ["sponsorship", "require visa", "relatives", "conflict", "convicted", "previously worked",
-                                           "friend", "family", "directorship", "side business"]):
+            elif any(k in full_q for k in ["sponsorship", "require visa"]):
+                target_opt = f.get("需要雇主協辦工作許可", "No")
+            elif any(k in full_q for k in ["relatives", "conflict", "convicted", "previously worked", "friend", "family", "directorship", "side business"]):
                 target_opt = "No"
-            elif any(k in full_q for k in ["commit to a full-time", "active student", "endorsement", "authorized", "18 years", "legal age"]):
-                target_opt = "Yes"
+            elif any(k in full_q for k in ["authorized", "18 years", "legal age"]):
+                target_opt = f.get("可否無需協辦即工作", "Yes")
 
             await page.evaluate('''([rgEl, target]) => {
                 let items = rgEl.querySelectorAll(".globalRadio, .radioCheck, [role='radio'], label");
@@ -965,7 +1073,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             pass
 
     # 步驟結束前，再次呼叫 NameGuard 確保姓名零瑕疵
-    await apply_name_guard(page)
+    await name_guard_fn(page)
 
     # 6. 處理核取方塊 (Checkboxes: 僅限同意聲明與已驗證技能)
     # 不限定 :visible，因為許多系統 (如 Darwinbox, Workday) 將原生 checkbox 設為 opacity:0 或由自訂容器包覆
@@ -1061,7 +1169,14 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
     print(f"  🤖 [ExternalApplyAgent] 啟動外部投遞代理 | 平台: {platform.upper()} | 網址: {url}")
 
     filled_records = []
-    harness = FormHarness(page, job_info, trace_session=trace_session, audit_records=filled_records)
+    job_info["_ask_user_fields"] = []
+    fh_cls = _get_sym("FormHarness", "form_harness")
+    resolve_opt_fn = _get_sym("resolve_option", "shared_apply_core")
+    ask_open_fn = _get_sym("ask_claude_or_local_fallback", "shared_apply_core")
+    escalate_fn = _get_sym("escalate_unverified_job_to_gemini", "shared_apply_core")
+    record_ans_fn = _get_sym("record_application_answers", "shared_apply_core")
+
+    harness = fh_cls(page, job_info, trace_session=trace_session, audit_records=filled_records)
     jid = str(job_info.get("jobId", "external"))
     apply_clicks = 0
 
@@ -1069,12 +1184,12 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
         await asyncio.sleep(2)
         await dismiss_consent(page)
 
-        # 0. 檢查職缺是否已下架 / 關閉 (404 / doesn't exist / 页面不存在 / errorpage)
+        # 0. 檢查職缺是否已下架 / 關閉
         try:
             cur_url = page.url.lower()
             if any(k in cur_url for k in ["errorpage", "errortype=exception", "error-page", "not-allowed", "/error"]):
                 print(f"  🚫 [ExternalApplyAgent] 網址導向錯誤頁面 ({cur_url[:60]})，職缺已失效！")
-                mark_job_status(jid, "closed", "ATS 網址導向錯誤頁面，職缺已下架")
+                _mark_job_status(jid, "closed", "ATS 網址導向錯誤頁面，職缺已下架")
                 return "closed"
 
             body_text = (await page.locator("body").inner_text()).lower()
@@ -1095,36 +1210,36 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
                 "job posting is closed",
                 "not currently accepting",
                 "an error occurred while processing your request",
-                "errortype=exception"
+                "errortype=exception",
             ]):
-                print(f"  🚫 [ExternalApplyAgent] 偵測到職缺已關閉或下架！")
-                mark_job_status(jid, "closed", "ATS 顯示職缺已下架或關閉")
+                print("  🚫 [ExternalApplyAgent] 偵測到職缺已關閉或下架！")
+                _mark_job_status(jid, "closed", "ATS 顯示職缺已下架或關閉")
                 return "closed"
         except Exception:
             pass
 
         # 1. 檢查是否已送出成功
         if await check_submission_success(page):
-            print(f"  🎉 [ExternalApplyAgent] 偵測到申請完成確認畫面！")
+            print("  🎉 [ExternalApplyAgent] 偵測到申請完成確認畫面！")
             if filled_records:
-                record_application_answers(job_info, filled_records)
+                record_ans_fn(job_info, filled_records)
             return True
 
-        # 2. 檢查是否卡在登入 / 建帳號牆（自動填寫帳號密碼登入或註冊）
+        # 2. 檢查是否卡在登入 / 建帳號牆
         login_res = await handle_login_wall(page, harness, job_info=job_info)
         if login_res == "needs_account":
             print("  🔐 [ExternalApplyAgent] 需登入/OTP/人工建帳號，標記 needs_account！")
-            mark_job_status(jid, "needs_account", f"外部系統 ({platform}) 需帳號登入或 OTP: {url}")
+            _mark_job_status(jid, "needs_account", f"外部系統 ({platform}) 需帳號登入或 OTP: {url}")
             return False
 
-        # 3. 檢查是否遇到 CAPTCHA / 反爬蟲阻擋：若遇到立即停止該分頁自動化並保留分頁供使用者手動處理
+        # 3. 檢查是否遇到 CAPTCHA / 反爬蟲阻擋
         captcha_reason = await detect_captcha_or_block(page)
         if captcha_reason:
             print(f"  🛑 [觸發人機驗證] 偵測到 {captcha_reason}，立即停止該職缺自動化並保留分頁供人工處理！")
-            mark_job_status(jid, "needs_user", f"遇到人機驗證 ({captcha_reason})，分頁已保留供人工完成: {page.url}")
+            _mark_job_status(jid, "needs_user", f"遇到人機驗證 ({captcha_reason})，分頁已保留供人工完成: {page.url}")
             return False
 
-        # 4. 展開所有摺疊區塊（如 SAP SuccessFactors、Workday 摺疊段落）
+        # 4. 展開所有摺疊區塊
         expand_all = page.locator("a:has-text('Expand all sections'):visible, button:has-text('Expand all sections'):visible, [role='button']:has-text('Expand all sections'):visible").first
         if await expand_all.count() > 0:
             try:
@@ -1134,13 +1249,19 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
                 pass
 
         # 填寫當前步驟所有表單欄位
-        uncertain = await fill_external_step(page, job_info, harness, resolve_option, ask_claude_or_local_fallback)
+        uncertain = await fill_external_step(page, job_info, harness, resolve_opt_fn, ask_open_fn)
+        if job_info.get("_ask_user_fields"):
+            ask_desc = ", ".join(job_info["_ask_user_fields"])
+            print(f"  🛑 [ASK_USER] 遇到不可自動填寫欄位（{ask_desc}），停止送出並標記 needs_user！")
+            if not dry_run:
+                _mark_job_status(jid, "needs_user", f"需人工輸入（證件號碼 / ASK_USER）：{ask_desc}")
+            return False
         if uncertain:
             print(f"  ⚠️ [ExternalApplyAgent] 發現無法 100% 確定的必填題目: {uncertain}")
-            await escalate_unverified_job_to_gemini(page, job_info, uncertain, filled_records, trace_session=trace_session)
+            await escalate_fn(page, job_info, uncertain, filled_records, trace_session=trace_session)
             return False
 
-        # 若有子卡片（如 SmartRecruiters 的經歷/學歷儲存按鈕），先點擊 Save 關閉子卡片
+        # 若有子卡片先點擊 Save 關閉子卡片
         sub_save = page.locator("button[data-test='save-entry']:visible, [data-test='modal-save']:visible, button:text-is('Save'):visible").first
         if await sub_save.count() > 0:
             try:
@@ -1149,7 +1270,7 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
             except Exception:
                 pass
 
-        # 4.5. 視覺阻擋排除：主動檢查並點擊隱私協定/Cookie/條款同意彈窗（如美光 Micron 八重八維的「我同意」）
+        # 4.5. 視覺阻擋排除
         consent_btn = page.locator(
             "button:has-text('我同意'):visible, button:has-text('同意'):visible, "
             "button:has-text('I agree'):visible, button:has-text('I Agree'):visible, "
@@ -1208,7 +1329,6 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
             "button[data-automation-id='saveAndContinueButton']:visible"
         ).first
 
-        # 若主頁面沒找到，檢查 iframe 內部是否有送出或下一步按鈕
         if await submit_btn.count() == 0 and await next_btn.count() == 0:
             for frame in page.frames:
                 try:
@@ -1223,11 +1343,9 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
                 except Exception:
                     pass
 
-        # 連到公司網站時常常先落在「職缺介紹頁」，要先按 Apply 才有表單。
         has_nav = (await submit_btn.count() > 0) or (await next_btn.count() > 0)
         form_fields = await page.locator("input[type='email']:visible, input[type='tel']:visible, input[type='file'], textarea:visible").count()
         if not has_nav and form_fields == 0 and apply_clicks < 5:
-            # 優先檢查是否已彈出 Workday / 系統選擇彈窗 (如 Apply Manually / Autofill / Use Last Application)
             modal_choice = page.locator(
                 "[data-automation-id='useMyLastApplication']:visible, [data-automation-id='applyManually']:visible, "
                 "[data-automation-id='autofillWithResume']:visible, "
@@ -1284,12 +1402,11 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
                 continue
 
         if await submit_btn.count() > 0 and await submit_btn.is_visible():
-            # 送出前執行自我修正與 SubmitGuard 門禁審查
             await harness.auto_correct_pre_submit()
             is_safe, _, violations = await harness.verify_pre_submit_invariants()
             if not is_safe:
                 print(f"  🛑 [ExternalApplyAgent SubmitGuard 攔截] {violations}")
-                await escalate_unverified_job_to_gemini(page, job_info, violations, filled_records, trace_session=trace_session)
+                await escalate_fn(page, job_info, violations, filled_records, trace_session=trace_session)
                 return False
 
             if dry_run:
@@ -1302,7 +1419,6 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
             await submit_btn.click()
             await asyncio.sleep(6)
 
-            # 截圖記錄送出後的畫面（存到工具自己的除錯目錄）
             try:
                 _shot = APPLYKIT_DIR / "debug"
                 _shot.mkdir(parents=True, exist_ok=True)
@@ -1312,10 +1428,9 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
 
             if await check_submission_success(page):
                 print("  🎉 [ExternalApplyAgent] 確認送出成功！")
-                record_application_answers(job_info, filled_records)
+                record_ans_fn(job_info, filled_records)
                 return True
 
-            # 檢查是否有紅字錯誤阻擋送出
             err_loc = page.locator(".errorMessage:visible, .rcmError:visible, [aria-invalid='true']:visible, .alert-danger:visible, .error:visible")
             if await err_loc.count() > 0:
                 err_texts = [t.strip() for t in await err_loc.all_inner_texts() if t.strip()]
@@ -1333,11 +1448,10 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
 
         else:
             if step <= 3 and apply_clicks < 4:
-                # 頁面可能還在載入中（SPA 單頁式應用），等待渲染後重試
                 await asyncio.sleep(4)
                 continue
-            print(f"  ⚠️ [ExternalApplyAgent] 第 {step} 步未找到 Next 或 Submit 按鈕，轉交 Gemini/人工審查。")
-            await escalate_unverified_job_to_gemini(
+            print(f"  ⚠️ [ExternalApplyAgent] 第 {step} 步未找到 Next 或 Submit 按鈕，轉交人工審查。")
+            await escalate_fn(
                 page, job_info, [f"外部系統 ({platform}) 第 {step} 步找不到下一步或送出按鈕: {url}"], filled_records, trace_session=trace_session
             )
             return False
@@ -1348,7 +1462,7 @@ async def run_external_apply(page, job_info: dict, dry_run: bool = False, trace_
 async def apply_single_external_job(context, job: dict, dry_run: bool = False) -> bool:
     """針對單一外部職缺執行分頁建立、導航、表單求解與送出，完畢後依狀態關閉或保留分頁。"""
     jid = str(job.get("jobId", "external"))
-    url = job.get("url") or job.get("linkedin_url")
+    url = job.get("externalUrl") or job.get("url") or job.get("linkedin_url")
     t_start = time.time()
     ok = False
     trace = tracer.start_trace(job)
@@ -1356,8 +1470,6 @@ async def apply_single_external_job(context, job: dict, dry_run: bool = False) -
     try:
         await page.goto(url, wait_until="domcontentloaded", timeout=45000)
         await asyncio.sleep(2)
-        # 2026-11-13：LinkedIn 改版後外部應徵是 <a aria-label="Apply on company website" href="/safety/go/?url=公司申請頁">，
-        # class 名稱都是亂碼，舊的 topcard 選擇器抓不到。直接從 href 解出公司網址、同一分頁連過去。
         if "linkedin.com/jobs" in page.url.lower():
             target = await page.evaluate("""() => {
                 const a = [...document.querySelectorAll('main a[href*="/safety/go/"], main a[aria-label*="company website" i], main a[aria-label*="公司網站"]')]
@@ -1369,7 +1481,6 @@ async def apply_single_external_job(context, job: dict, dry_run: bool = False) -
                 print(f"  ↪️ 公司申請頁：{target[:100]}")
                 await page.goto(target, wait_until="domcontentloaded", timeout=45000)
                 await asyncio.sleep(3)
-        # 舊版頁面：點 topcard 內的外部應徵按鈕
         if "linkedin.com/jobs" in page.url.lower():
             topcard = page.locator(".jobs-unified-top-card, .job-details-jobs-unified-top-card__container--two-pane, .topcard").first
             apply_btn = topcard.locator("a:has-text('應徵'), button:has-text('應徵'), a:has-text('Apply'), button:has-text('Apply')").first
@@ -1400,34 +1511,34 @@ async def apply_single_external_job(context, job: dict, dry_run: bool = False) -
             duration_sec = round(time.time() - t_start, 1)
             closed = await page.locator("text=/No longer accepting applications|Not currently accepting applications|不再接受應徵/i").count()
             if closed:
-                mark_job_status(jid, "closed", "LinkedIn 顯示已停止收件")
-                update_job_duration(jid, duration_sec, status="closed", note="LinkedIn 顯示已停止收件")
+                _mark_job_status(jid, "closed", "LinkedIn 顯示已停止收件")
+                _safe_update_job_duration(jid, duration_sec, status="closed", note="LinkedIn 顯示已停止收件")
             else:
-                mark_job_status(jid, "failed", "本地外部 agent 拿不到公司申請頁網址，留給 Claude 佇列")
+                _mark_job_status(jid, "failed", "無法取得公司申請頁網址")
             trace.finish(status="NO_EXTERNAL_URL")
             return False
 
         ok = await run_external_apply(page, job, dry_run=dry_run, trace_session=trace)
         duration_sec = round(time.time() - t_start, 1)
         if ok == "closed":
-            update_job_duration(jid, duration_sec, status="closed", note="ATS 職缺已下架或關閉")
+            _safe_update_job_duration(jid, duration_sec, status="closed", note="ATS 職缺已下架或關閉")
             trace.finish(status="CLOSED")
             ok = True
         elif ok:
             if not dry_run:
-                mark_job_status(jid, "applied", "ExternalApplyAgent")
-                update_job_duration(jid, duration_sec, status="applied")
-                print(f"  ⏱️ [投遞計時] 職缺 {jid} 投遞成功，耗時 {duration_sec} 秒，已記錄至 jobs.db！")
+                _mark_job_status(jid, "applied", "ExternalApplyAgent")
+                _safe_update_job_duration(jid, duration_sec, status="applied")
+                print(f"  ⏱️ [投遞計時] 職缺 {jid} 投遞成功，耗時 {duration_sec} 秒。")
             trace.finish(status="APPLIED")
         else:
-            update_job_duration(jid, duration_sec, status="needs_account", note="未送出或需帳號/驗證碼")
+            _safe_update_job_duration(jid, duration_sec, status="needs_account", note="未送出或需帳號/驗證碼")
             trace.finish(status="FAILED_OR_ESCALATED")
     except Exception as e:
         duration_sec = round(time.time() - t_start, 1)
-        update_job_duration(jid, duration_sec, status="pending", note=f"異常: {str(e)[:100]}")
+        _safe_update_job_duration(jid, duration_sec, status="pending", note=f"異常: {str(e)[:100]}")
         print(f"  ⚠️ 外部職缺處理異常: {str(e)[:300]}")
         trace.finish(status="ERROR", summary={"error": str(e)[:2000]})
-        mark_job_status(jid, "failed", f"[本地放棄] 外部 agent 執行出錯：{str(e).splitlines()[0][:120]}（交給 Claude 佇列）")
+        _mark_job_status(jid, "failed", f"[本地放棄] 外部 agent 執行出錯：{str(e).splitlines()[0][:120]}")
     finally:
         if ok:
             try:
@@ -1435,67 +1546,124 @@ async def apply_single_external_job(context, job: dict, dry_run: bool = False) -
             except Exception:
                 pass
         else:
-            print(f"  📌 [分頁保留] 職缺尚未送出或需帳號審查，該分頁完整保留於瀏覽器中供後續延續！")
+            print("  📌 [分頁保留] 職缺尚未送出或需人工/帳號確認，分頁保留於瀏覽器中。")
     return ok
 
 
-async def process_queue(context, limit: int = 10, dry_run: bool = False, concurrency: int = 3):
-    """從 external_queue.json 讀取外部待投遞職缺並以安全並行加速處理（與一鍵應徵完全解耦）。"""
+def _is_excluded_company(company: str, exclude_companies: list[str]) -> bool:
+    comp_low = (company or "").lower()
+    return any(str(ex).strip().lower() in comp_low for ex in exclude_companies if str(ex).strip())
+
+
+async def process_queue(
+    context,
+    limit: int | None = None,
+    dry_run: bool = False,
+    concurrency: int = 3,
+    jobs: list[dict] | None = None,
+) -> int:
+    """讀取待投遞外部職缺（或接受傳入 jobs 清單）並以安全並發處理。"""
     import collections
     from urllib.parse import urlparse
 
-    queue = []
-    if EXTERNAL_QUEUE_FILE.exists():
-        with open(EXTERNAL_QUEUE_FILE, "r", encoding="utf-8") as f:
-            queue = json.load(f) or []
-    seen = {str(j.get("jobId")) for j in queue}
-    try:
-        from db_manager import query_jobs
-        pending_ext = query_jobs(status="pending", apply_type="external") or []
-        extra = [
-            j for j in pending_ext
-            if str(j.get("jobId")) not in seen
-            # TikTok／ByteDance 2027 Start 校招專案每人 2 個名額，他已用完（2026-10-20）
-            and not (any(c in str(j.get("company", "")).lower() for c in ("tiktok", "bytedance")) and "2027 start" in str(j.get("title", "")).lower())
-        ]
-        extra.sort(key=lambda j: -int(j.get("fit") or 0))
-        url_regex = re.compile(r"https?://[^\s)\]）一-鿿]+")
-        for j in extra:
-            jid = str(j["jobId"])
-            note = str(j.get("note") or "")
-            note_urls = [u.split("%EF%BC%88")[0] for u in url_regex.findall(note) if "linkedin.com" not in u]
-            portal_url = note_urls[0] if note_urls else (j.get("url") or f"https://www.linkedin.com/jobs/view/{jid}/")
-            queue.append({
-                "jobId": jid,
-                "company": j.get("company"),
-                "title": j.get("title"),
-                "url": portal_url,
-                "linkedin_url": f"https://www.linkedin.com/jobs/view/{jid}/",
-                "fit": int(j.get("fit") or 0)
-            })
-    except Exception as e:
-        print(f"從 SQLite 補外部職缺失敗: {e}")
+    cfg = _safe_search_config()
+    eff_limit = int(limit if limit is not None else (cfg.get("daily_limit") or 20))
+    exclude_companies = list(cfg.get("exclude_companies") or [])
+    min_fit = int(cfg.get("min_fit") or 4)
+
+    if eff_limit <= 0:
+        print("投遞上限為 0，略過外部 ATS 投遞。")
+        return 0
+
+    queue: list[dict] = []
+    if jobs is not None:
+        for j in jobs:
+            if _is_excluded_company(j.get("company", ""), exclude_companies):
+                continue
+            if j.get("fit") is not None and int(j.get("fit") or 0) < min_fit:
+                continue
+            queue.append(dict(j))
+    else:
+        if EXTERNAL_QUEUE_FILE.exists():
+            try:
+                queue = json.loads(EXTERNAL_QUEUE_FILE.read_text(encoding="utf-8")) or []
+            except Exception:
+                queue = []
+        queue = [j for j in queue if not _is_excluded_company(j.get("company", ""), exclude_companies)]
+        seen = {str(j.get("jobId")) for j in queue}
+
+        if STATE_FILE.exists():
+            try:
+                st = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+                for jid, j in (st.get("jobs") or {}).items():
+                    if str(jid) in seen or not isinstance(j, dict):
+                        continue
+                    if j.get("status") != "pending":
+                        continue
+                    chs = j.get("channels") or []
+                    is_ext = j.get("applyType") == "external" or "external" in chs or bool(j.get("externalUrl"))
+                    if not is_ext:
+                        continue
+                    if _is_excluded_company(j.get("company", ""), exclude_companies):
+                        continue
+                    if int(j.get("fit") or 0) < min_fit:
+                        continue
+                    queue.append({
+                        "jobId": str(jid),
+                        "company": j.get("company", ""),
+                        "title": j.get("title", ""),
+                        "url": j.get("externalUrl") or j.get("url") or f"https://www.linkedin.com/jobs/view/{jid}/",
+                        "linkedin_url": j.get("url") or f"https://www.linkedin.com/jobs/view/{jid}/",
+                        "fit": int(j.get("fit") or 0),
+                    })
+                    seen.add(str(jid))
+            except Exception as e:
+                print(f"從 state.json 補外部職缺失敗: {e}")
+
+        try:
+            from db_manager import query_jobs
+            pending_ext = query_jobs(status="pending", apply_type="external") or []
+            extra = [
+                j for j in pending_ext
+                if str(j.get("jobId")) not in seen
+                and not _is_excluded_company(j.get("company", ""), exclude_companies)
+            ]
+            extra.sort(key=lambda j: -int(j.get("fit") or 0))
+            url_regex = re.compile(r"https?://[^\s)\]）一-鿿]+")
+            for j in extra:
+                jid = str(j["jobId"])
+                note = str(j.get("note") or "")
+                note_urls = [u.split("%EF%BC%88")[0] for u in url_regex.findall(note) if "linkedin.com" not in u]
+                portal_url = note_urls[0] if note_urls else (j.get("url") or f"https://www.linkedin.com/jobs/view/{jid}/")
+                queue.append({
+                    "jobId": jid,
+                    "company": j.get("company"),
+                    "title": j.get("title"),
+                    "url": portal_url,
+                    "linkedin_url": f"https://www.linkedin.com/jobs/view/{jid}/",
+                    "fit": int(j.get("fit") or 0),
+                })
+        except Exception:
+            pass
+
     if not queue:
         print("外部投遞佇列目前為空。")
-        return
+        return 0
 
-    # 優先排序：具備直接外部 ATS 網址 (Workday, SmartRecruiters, SuccessFactors 等) 的職缺排最前，其次依契合度 fit
-    queue.sort(key=lambda j: (0 if "linkedin.com" not in str(j.get("url", "")).lower() else 1, -int(j.get("fit") or 0)))
+    queue.sort(key=lambda j: (0 if "linkedin.com" not in str(j.get("externalUrl") or j.get("url") or "").lower() else 1, -int(j.get("fit") or 0)))
 
-    target_jobs = queue[:limit]
-    remaining = queue[limit:]
+    target_jobs = queue[:eff_limit]
+    remaining = queue[eff_limit:]
     print(f"🤖 [ExternalApplyAgent] 佇列共 {len(queue)} 筆外部職缺，本輪處理 {len(target_jobs)} 筆 (並發上限: {concurrency})...")
 
-    # 全局並發訊號量 + 網域隔離訊號量 (防止同一 ATS 網域之 Session / Cookie 互斥衝突)
     global_sem = asyncio.Semaphore(max(1, concurrency))
     domain_sems = collections.defaultdict(lambda: asyncio.Semaphore(1))
 
     async def _worker(idx: int, job: dict) -> bool:
         jid = str(job.get("jobId", "external"))
-        url = job.get("url") or job.get("linkedin_url")
+        url = job.get("externalUrl") or job.get("url") or job.get("linkedin_url")
         try:
             domain = urlparse(url).netloc.lower()
-            # LinkedIn 本身的職缺詳情頁互不衝突，使用唯一鍵避免並發被串行化
             if "linkedin.com" in domain or not domain:
                 domain = f"linkedin_{jid}"
         except Exception:
@@ -1503,30 +1671,115 @@ async def process_queue(context, limit: int = 10, dry_run: bool = False, concurr
 
         async with global_sem:
             async with domain_sems[domain]:
-                if not claim_job(jid, "external-agent"):
+                if not _claim_job(jid, "external-agent"):
                     return False
-                print(f"\n==========================================")
+                print("\n==========================================")
                 print(f"處理外部職缺 ({idx+1}/{len(target_jobs)}): {job.get('company')} - {job.get('title')} [網域: {domain}]")
                 print(f"網址: {url}")
                 return await apply_single_external_job(context, job, dry_run=dry_run)
 
     tasks = [_worker(i, j) for i, j in enumerate(target_jobs)]
-    await asyncio.gather(*tasks)
+    results = await asyncio.gather(*tasks)
+    success_count = sum(1 for r in results if r)
 
     tracer.flush()
-    if not dry_run:
-        with open(EXTERNAL_QUEUE_FILE, "w", encoding="utf-8") as f:
-            json.dump(remaining, f, ensure_ascii=False, indent=2)
+    if not dry_run and jobs is None:
+        _atomic_write_json(EXTERNAL_QUEUE_FILE, remaining)
+    return success_count
+
+
+async def run_external_batch(
+    jobs: list[dict] | None = None,
+    limit: int | None = None,
+    dry_run: bool = False,
+    concurrency: int = 3,
+) -> int:
+    """提供 scan.py 呼叫的批次外部投遞入口；dry_run 或無職缺時不啟動瀏覽器。"""
+    cfg = _safe_search_config()
+    eff_limit = int(limit if limit is not None else (cfg.get("daily_limit") or 20))
+    if eff_limit <= 0:
+        return 0
+    if jobs is not None:
+        exclude_companies = list(cfg.get("exclude_companies") or [])
+        min_fit = int(cfg.get("min_fit") or 4)
+        filtered = [
+            j for j in jobs
+            if not _is_excluded_company(j.get("company", ""), exclude_companies)
+            and (j.get("fit") is None or int(j.get("fit") or 0) >= min_fit)
+        ][:eff_limit]
+        if not filtered:
+            print("沒有符合條件的外部 ATS 待投遞職缺。")
+            return 0
+        if dry_run:
+            print(f"[DRY RUN] External ATS 預計處理 {len(filtered)} 個職缺（不啟動瀏覽器、不送出）：")
+            for j in filtered:
+                print(f"  - [external] {j.get('company', '')} - {j.get('title', '')} (fit={j.get('fit')})")
+            return 0
+        jobs = filtered
+    elif dry_run:
+        print("[DRY RUN] External ATS 模擬模式：不啟動瀏覽器、不送出。")
+        return 0
+
+    cdp = _get_cdp_url()
+    async with async_playwright() as p:
+        _ensure_chrome_running(cdp)
+        browser = await p.chromium.connect_over_cdp(cdp)
+        context = browser.contexts[0] if browser.contexts else await browser.new_context()
+        return await process_queue(context, limit=eff_limit, dry_run=dry_run, concurrency=concurrency, jobs=jobs)
+
+
+def _ensure_chrome_running(cdp: str) -> bool:
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(cdp + "/json/version", timeout=1) as resp:
+            if resp.status == 200:
+                return True
+    except Exception:
+        pass
+    chrome_bin = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if os.path.exists(chrome_bin):
+        subprocess.Popen(
+            [
+                chrome_bin,
+                f"--user-data-dir={USER_DATA_DIR}",
+                "--profile-directory=Profile 19",
+                "--remote-debugging-port=9223",
+                "--remote-allow-origins=*",
+                "--no-first-run",
+                "--disable-blink-features=AutomationControlled",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(25):
+            time.sleep(0.3)
+            try:
+                with urllib.request.urlopen(cdp + "/json/version", timeout=1) as resp:
+                    if resp.status == 200:
+                        break
+            except Exception:
+                pass
+    try:
+        with urllib.request.urlopen(cdp + "/json", timeout=2) as resp:
+            tabs = json.loads(resp.read().decode())
+            page_tabs = [t for t in tabs if t.get("type") == "page"]
+            if not page_tabs:
+                req = urllib.request.Request(cdp + "/json/new?about:blank", method="PUT")
+                urllib.request.urlopen(req, timeout=2)
+    except Exception:
+        pass
+    return True
 
 
 async def cli_main():
     parser = argparse.ArgumentParser(description="外部求職系統通用自動投遞 Agent（與一鍵應徵完全獨立）")
     parser.add_argument("--url", default="", help="指定單一外部申請頁面網址")
     parser.add_argument("--from-queue", action="store_true", help="從 external_queue.json 批次處理外部職缺")
-    parser.add_argument("--limit", type=int, default=10, help="佇列單次處理上限")
+    parser.add_argument("--limit", type=int, default=None, help="佇列單次處理上限")
     parser.add_argument("--concurrency", type=int, default=3, help="並發處理數量上限 (預設 3，兼顧極速與防封)")
     parser.add_argument("--company", default="External Company", help="公司名稱")
-    parser.add_argument("--title", default="Data / AI Intern", help="職缺名稱")
+    parser.add_argument("--title", default="Target Role", help="職缺名稱")
     parser.add_argument("--job-id", default="manual_ext", help="LinkedIn Job ID")
     parser.add_argument("--dry-run", action="store_true", help="模擬執行，不點擊最終送出")
     args = parser.parse_args()
@@ -1534,95 +1787,43 @@ async def cli_main():
     if not args.url and not args.from_queue:
         parser.error("請指定 --url <網址> 或 --from-queue")
 
+    if args.from_queue:
+        await run_external_batch(limit=args.limit, dry_run=args.dry_run, concurrency=args.concurrency)
+        return
+
+    cdp = _get_cdp_url()
     async with async_playwright() as p:
-        # 1. 確保 Chrome 以獨立後台行程常駐 (專用 Chrome，port 自動偵測)，永不關閉，保持登入狀態、Cookie 與分頁
-        import urllib.request, time
-        def _ensure_chrome_running():
-            try:
-                with urllib.request.urlopen(_cdp_url() + "/json/version", timeout=1) as resp:
-                    if resp.status == 200:
-                        return True
-            except Exception:
-                pass
-            cmd = (
-                f'nohup "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" '
-                f'--user-data-dir="{USER_DATA_DIR}" '
-                f'--profile-directory="Profile 19" '
-                f'--remote-debugging-port=9223 '
-                f'--remote-allow-origins="*" '
-                f'--no-first-run '
-                f'--disable-blink-features=AutomationControlled '
-                f'>/dev/null 2>&1 &'
-            )
-            subprocess.Popen(cmd, shell=True)
-            for _ in range(25):
-                time.sleep(0.3)
-                try:
-                    with urllib.request.urlopen(_cdp_url() + "/json/version", timeout=1) as resp:
-                        if resp.status == 200:
-                            break
-                except Exception:
-                    pass
-            # 確保瀏覽器內至少有一個分頁，避免 CDP connect_over_cdp 觸發 setDownloadBehavior 上下文缺失錯誤
-            try:
-                with urllib.request.urlopen(_cdp_url() + "/json", timeout=1) as resp:
-                    tabs = json.loads(resp.read().decode())
-                    if not tabs:
-                        req = urllib.request.Request(_cdp_url() + "/json/new?about:blank", method="PUT")
-                        urllib.request.urlopen(req, timeout=1)
-            except Exception:
-                pass
-            return True
-
-        _ensure_chrome_running()
-
-        # 確保瀏覽器內至少有一個分頁，避免 CDP connect_over_cdp 觸發 setDownloadBehavior 上下文缺失錯誤
-        try:
-            with urllib.request.urlopen(_cdp_url() + "/json", timeout=2) as resp:
-                tabs = json.loads(resp.read().decode())
-                page_tabs = [t for t in tabs if t.get("type") == "page"]
-                if not page_tabs:
-                    req = urllib.request.Request(_cdp_url() + "/json/new?about:blank", method="PUT")
-                    urllib.request.urlopen(req, timeout=2)
-        except Exception:
-            pass
-
-        # 2. 透過 CDP 協議無縫接手瀏覽器
-        browser = await p.chromium.connect_over_cdp(_cdp_url())
+        _ensure_chrome_running(cdp)
+        browser = await p.chromium.connect_over_cdp(cdp)
         context = browser.contexts[0] if browser.contexts else await browser.new_context()
 
-        if args.from_queue:
-            await process_queue(context, limit=args.limit, dry_run=args.dry_run, concurrency=args.concurrency)
+        job_info = {
+            "jobId": args.job_id,
+            "company": args.company,
+            "title": args.title,
+            "url": args.url,
+            "applyType": "external",
+            "description": "",
+        }
+        t_start = time.time()
+        page = await context.new_page()
+        await page.goto(args.url, wait_until="domcontentloaded", timeout=45000)
+        ok = await run_external_apply(page, job_info, dry_run=args.dry_run)
+        duration_sec = round(time.time() - t_start, 1)
+        if ok == "closed":
+            _safe_update_job_duration(args.job_id, duration_sec, status="closed", note="ATS 職缺已下架或關閉")
+            ok = True
+        elif ok and not args.dry_run and args.job_id != "manual_ext":
+            _mark_job_status(args.job_id, "applied", "ExternalApplyAgent")
+            _safe_update_job_duration(args.job_id, duration_sec, status="applied")
+            print(f"  ⏱️ [投遞計時] 職缺 {args.job_id} 投遞成功，耗時 {duration_sec} 秒。")
+        elif not ok and not args.dry_run and args.job_id != "manual_ext":
+            _safe_update_job_duration(args.job_id, duration_sec, status="needs_account", note="未送出或需審查")
+        print(f"\n執行結果: {'成功 / 就緒' if ok else '未送出（已轉交人工審查）'}")
+        if ok:
+            await page.close()
         else:
-            job_info = {
-                "jobId": args.job_id,
-                "company": args.company,
-                "title": args.title,
-                "url": args.url,
-                "applyType": "external",
-                "description": "",
-            }
-            t_start = time.time()
-            page = await context.new_page()
-            await page.goto(args.url, wait_until="domcontentloaded", timeout=45000)
-            ok = await run_external_apply(page, job_info, dry_run=args.dry_run)
-            duration_sec = round(time.time() - t_start, 1)
-            if ok == "closed":
-                update_job_duration(args.job_id, duration_sec, status="closed", note="ATS 職缺已下架或關閉")
-                ok = True
-            elif ok and not args.dry_run and args.job_id != "manual_ext":
-                mark_job_status(args.job_id, "applied", "ExternalApplyAgent")
-                update_job_duration(args.job_id, duration_sec, status="applied")
-                print(f"  ⏱️ [投遞計時] 職缺 {args.job_id} 投遞成功，耗時 {duration_sec} 秒，已記錄至 jobs.db！")
-            elif not ok and not args.dry_run and args.job_id != "manual_ext":
-                update_job_duration(args.job_id, duration_sec, status="needs_account", note="未送出或需審查")
-            print(f"\n執行結果: {'成功 / 就緒' if ok else '未送出（已轉交人工或 Gemini 審查）'}")
-            if ok:
-                await page.close()
-            else:
-                print(f"  📌 [分頁保留] 職缺尚未送出或需審查，該分頁完整保留於瀏覽器中供後續延續！")
-
-        # ⚠️ 注意：此處刻意不關閉 context 與 Chrome，讓瀏覽器視窗與未結案分頁永久留存，下次秒級延續！
+            print("  📌 [分頁保留] 職缺尚未送出或需審查，分頁保留於瀏覽器中。")
 
 
 if __name__ == "__main__":
