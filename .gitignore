@@ -16,3 +16,7 @@ debug/
 
 # 由 install.sh 產生的啟動器
 applykit
+
+# 執行期產生的資料庫，絕不進版本控制
+*.db
+jobs.db
