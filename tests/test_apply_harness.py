@@ -1065,3 +1065,57 @@ def test_experience_questions_stop_instead_of_inventing_a_project(tmp_path, monk
         yaml.safe_dump(prof, allow_unicode=True, sort_keys=False), encoding="utf-8")
     applykit_profile._cache = None
     assert shared_apply_core._has_experience_material() is True
+
+
+# ---------------------------------------------------------------------------
+# 9. 公司排除清單的比對（2026-12-06 真實 scan --dry-run 時抓到）
+# ---------------------------------------------------------------------------
+
+def test_exclusion_matches_regardless_of_corporate_suffix():
+    """清單寫「Sea Limited」要擋住公司名只寫「Sea」的職缺。
+
+    舊版是單向子字串比對（ex in company），「Sea Limited」不在「Sea」裡面，
+    所以 Sea 的職缺真的進了待投清單——而使用者明確說過不投這一家。
+    """
+    from applykit_profile import is_excluded_company as excluded
+    ex = ["Shopee", "SPX Express", "Sea Limited"]
+
+    # 清單比公司名長：後綴正規化後要相等
+    assert excluded("Sea", ex)
+    assert excluded("Sea Ltd", ex)
+    assert excluded("Sea Group", ex)
+    # 清單比公司名短：前綴相符
+    assert excluded("Shopee Singapore Pte Ltd", ex)
+    assert excluded("SPX Express Singapore", ex)
+
+
+def test_exclusion_does_not_overreach_to_unrelated_names():
+    """「Sea」不該擋掉 Seagate，也不該擋掉名字中間剛好有 sea 的公司。"""
+    from applykit_profile import is_excluded_company as excluded
+    ex = ["Shopee", "SPX Express", "Sea Limited"]
+
+    assert not excluded("Seagate Technology", ex)      # 同一個詞的一部分
+    assert not excluded("Deep Sea Logistics", ex)      # 不在開頭
+    assert not excluded("Overseas Union", ex)
+    assert not excluded("Singtel", ex)
+    assert not excluded("", ex)
+    assert not excluded("Singtel", [])
+
+
+def test_all_three_entry_points_share_one_exclusion_implementation():
+    """scan、external_apply_agent、playwright_direct_apply 不能各留一份比對。
+
+    三份各自演化就是上面那個 bug 的來源：修一處另兩處還是舊的。
+    """
+    import applykit_profile
+    import scan
+    mods = [scan]
+    for name in ("external_apply_agent", "playwright_direct_apply"):
+        try:
+            mods.append(__import__(name))
+        except Exception:                    # playwright 不在時跳過，不是這條測試的重點
+            continue
+    ex = ["Sea Limited"]
+    for m in mods:
+        assert m._is_excluded_company("Sea", ex) is applykit_profile.is_excluded_company("Sea", ex)
+        assert m._is_excluded_company("Sea", ex), f"{m.__name__} 沒有擋住 Sea"

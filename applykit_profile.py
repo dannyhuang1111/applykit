@@ -12,6 +12,7 @@
 遇到 ASK_USER 這個值，填表器必須停下來、通知使用者本人輸入，絕不自己填。
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -173,6 +174,50 @@ def answering_config(profile: dict | None = None) -> dict:
         "ollama_model": str(ans.get("ollama_model") or "qwen3:8b").strip(),
         "ollama_url": str(ans.get("ollama_url") or "http://localhost:11434/api/generate").strip(),
     }
+
+
+# 公司名的後綴雜訊。排除清單寫「Sea Limited」而職缺上的公司名是「Sea」時，
+# 單向子字串比對（ex in company）擋不住——真實巡查時 Sea 的職缺就這樣進了待投清單。
+_COMPANY_NOISE = {
+    "limited", "ltd", "inc", "incorporated", "llc", "plc", "pte", "co", "corp",
+    "corporation", "company", "group", "holdings", "holding", "international",
+    "gmbh", "bv", "nv", "ag", "sa", "sas", "ab", "oy", "as", "kk", "srl", "spa",
+    "股份有限公司", "有限公司", "公司", "集團", "集团",
+}
+
+
+def _company_tokens(name: str) -> list[str]:
+    """把公司名正規化成比對用的詞序列：小寫、去標點、去掉法人後練。"""
+    cleaned = re.sub(r"[^\w\s]+", " ", str(name or "").lower())
+    return [t for t in cleaned.split() if t and t not in _COMPANY_NOISE]
+
+
+def _tokens_prefix(haystack: list[str], needle: list[str]) -> bool:
+    """needle 是否是 haystack 開頭的完整詞序列。
+
+    定在開頭而不是任意位置，是因為公司名幾乎都是品牌在前：
+    「Shopee Singapore」要擋，「Deep Sea Logistics」不該被「Sea」誤擋。
+    """
+    return bool(needle) and len(needle) <= len(haystack) and haystack[:len(needle)] == needle
+
+
+def is_excluded_company(company: str, exclude_companies) -> bool:
+    """公司是否在排除清單上。兩邊都正規化，而且雙向比對。
+
+    雙向是必要的：清單寫「Sea Limited」要擋住叫「Sea」的職缺，
+    清單寫「Shopee」也要擋住「Shopee Singapore Pte Ltd」。
+    比對以完整詞為單位，所以「Sea」不會誤擋「Seagate」。
+    """
+    comp = _company_tokens(company)
+    if not comp:
+        return False
+    for ex in exclude_companies or []:
+        ex_t = _company_tokens(ex)
+        if not ex_t:
+            continue
+        if _tokens_prefix(comp, ex_t) or _tokens_prefix(ex_t, comp):
+            return True
+    return False
 
 
 def webhook_url() -> str:

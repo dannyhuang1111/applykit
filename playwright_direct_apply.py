@@ -38,6 +38,7 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+import applykit_profile  # noqa: E402
 from applykit_profile import APPLYKIT_DIR, ASK_USER, ProfileError, facts, search_config  # noqa: E402
 from langfuse_tracer import tracer  # noqa: E402
 
@@ -1374,8 +1375,8 @@ async def process_easy_apply_modal(page, job_info: dict, dry_run: bool = False, 
 
 
 def _is_excluded_company(company: str, exclude_companies: list[str]) -> bool:
-    comp_low = (company or "").lower()
-    return any(str(ex).strip().lower() in comp_low for ex in exclude_companies if str(ex).strip())
+    """三支檔案各自寫一份比對會漂移，一律轉給 applykit_profile 的官方版。"""
+    return applykit_profile.is_excluded_company(company, exclude_companies)
 
 
 async def run_apply(

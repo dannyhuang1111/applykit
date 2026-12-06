@@ -118,8 +118,8 @@ def _merge_job_records(existing: dict[str, Any], incoming: dict[str, Any]) -> di
 
 
 def _is_excluded_company(company: str, exclude_companies: list[str]) -> bool:
-    comp_low = (company or "").lower()
-    return any(str(ex).strip().lower() in comp_low for ex in exclude_companies if str(ex).strip())
+    """三支檔案各自寫一份比對會漂移，一律轉給 applykit_profile 的官方版。"""
+    return applykit_profile.is_excluded_company(company, exclude_companies)
 
 
 def route_jobs(
