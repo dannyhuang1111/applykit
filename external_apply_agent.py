@@ -395,6 +395,14 @@ def _needs_user_consent(label: str) -> bool:
     return bool(NEVER_CHECK.search(str(label or "")))
 
 
+_PREVIOUS_EDU = re.compile(
+    r"\bprevious\b|\bprior\b|\bformer\b|\bearlier\b|undergraduate|bachelor|"
+    r"highest (qualification|degree|education)|most recent (qualification|degree)|"
+    r"前一|先前|最高學歷|大學部",
+    re.I,
+)
+
+
 def match_fact_for_text_field(meta: str) -> tuple[str, str]:
     """依欄位標籤/屬性比對 applykit_profile 個人事實，回傳 (value, reason)。證件號永遠回傳 ASK_USER。"""
     m = meta.lower()
@@ -421,6 +429,8 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
     country_val = f.get("國家", "")
     school_val = f.get("目前學校", "")
     degree_val = f.get("學位", "")
+    prev_school_val = f.get("前一學校", "")
+    prev_degree_val = f.get("前一學位", "")
     grad_year = _extract_grad_year(f.get("預計畢業", ""))
     gpa_val = f.get("GPA", "")
     salary_val = f.get("期望月薪數字", "") or f.get("期望月薪", "")
@@ -435,6 +445,9 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
     can_work = f.get("可否無需協辦即工作", "Yes")
     credit_bearing = f.get("學分實習", "")
 
+    if any(k in m for k in ["preferred name", "preferred first name", "nickname", "慣用名"]):
+        pref = f.get("Preferred name", "") or first_name
+        return (pref, "個人檔案(Preferred Name)") if pref else ("", "")
     if any(k in m for k in ["first name", "given name", "fname", "first_name"]):
         return (first_name, "個人檔案(First Name)") if first_name else ("", "")
     if any(k in m for k in ["last name", "family name", "surname", "lname", "last_name"]):
@@ -457,6 +470,13 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
         return (country_val, "個人檔案(Country)") if country_val else ("", "")
     if any(k in m for k in ["facebook", "twitter", "x (fka", "website", "blog", "portfolio", "github", "social media", "personal site"]):
         return "N/A", "標準事實庫(Optional Social URL)"
+    # 「Previous Institution」「Highest qualification obtained」這類欄位問的是前一段學歷，
+    # 填成目前就讀的學校等於在申請表上寫錯事實。
+    if _PREVIOUS_EDU.search(m):
+        if any(k in m for k in ["degree", "qualification", "programme", "program", "major", "field of study"]):
+            return (prev_degree_val, "個人檔案(Previous Degree)") if prev_degree_val else ("", "")
+        if any(k in m for k in ["university", "school", "college", "institution"]):
+            return (prev_school_val, "個人檔案(Previous School)") if prev_school_val else ("", "")
     if "degree" in m:
         return (degree_val, "個人檔案(Degree Level)") if degree_val else ("", "")
     if any(k in m for k in ["university", "school", "college", "institution"]):
@@ -505,7 +525,8 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
         return "Yes", "標準事實庫(Legal Age 18+)"
     if any(k in m for k in ["how did you hear", "source of application", "hear about this", "hear about us"]):
         return "LinkedIn", "標準事實庫(Application Source)"
-    if any(k in m for k in ["referral name", "referred by", "referral", "referrer", "referred", "recruitment agency"]):
+    # "preferred name" 裡面含有 "referred"，用子字串比對會把慣用名當成推薦人欄位。
+    if re.search(r"referral|referrer|\breferred\b|recruitment agency", m):
         return "N/A", "標準事實庫(Referral)"
     if any(k in m for k in ["previously worked", "former employee", "prior employment", "worked for"]):
         return "No", "標準事實庫(Previously Worked)"

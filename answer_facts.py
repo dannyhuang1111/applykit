@@ -294,6 +294,13 @@ def facts_block(region: str | None = None) -> str:
     if prev_parts:
         lines.append("- " + ", ".join(prev_parts) + ".")
 
+    if kv.get("技能"):
+        lines.append(f"- Skills: {kv['技能']}.")
+    if kv.get("經歷摘要"):
+        lines.append(f"- Background: {kv['經歷摘要']}")
+    if kv.get("專案"):
+        lines.append(f"- Projects: {kv['專案']}")
+
     win = availability_window()
     if win:
         s, e = win
@@ -356,7 +363,9 @@ ANSWER_RULES = (
     "- 用表單題目的語言作答：英文題目用英文答，中文題目用中文答。\n"
     "- 只輸出要填進欄位的值。不要解釋、不要說找不到資料、不要加註解或 Markdown。\n"
     "- 是非題只答 Yes 或 No（中文題答 是 或 否）。\n"
-    "- 事實表沒有的人名、護照號碼、推薦人一律填 N/A，不要編造。"
+    "- 事實表沒有的人名、護照號碼、推薦人一律填 N/A，不要編造。\n"
+    "- 不要編造任何經歷：公司、職稱、專案、工具、數字、成果，只能用事實表裡寫過的。\n"
+    "  事實表沒有具體經歷時，就寫從學位與課程出發的回答，不要憑空生一個專案出來。"
 )
 
 
@@ -600,11 +609,29 @@ _PRIVACY_EXCLUDE = re.compile(
 )
 _FRIEND = re.compile(r"\b(friends?|family|relatives?|related to|personal relationship|know (any|some)one)\b", re.I)
 _PHONE_CODE = re.compile(r"(country|phone|dial(l?ing)?|calling|area)\s*code|國碼|区号|區碼", re.I)
+_PAREN_HINT = re.compile(r"[\(（][^\)）]*[\)）]")
+_PHONE_NUMBER_FIELD = re.compile(
+    r"\b(mobile|phone|telephone|tel|contact|whatsapp|hp)\b[^.]{0,16}\b(number|no\.?|num)\b|"
+    r"\bnumber\b[^.]{0,16}\b(mobile|phone|telephone)\b|手機號碼|電話號碼|联系电话",
+    re.I,
+)
+
+
+def _is_phone_code_field(text: str) -> bool:
+    """分辨「國碼欄」和「電話號碼欄（括號裡只是格式提示）」。
+
+    「Mobile Number (with country code)」要的是完整號碼，不是 +65。真實投遞模擬時
+    這一欄被填成只有國碼，等於留了一個聯絡不到人的電話。
+    """
+    bare = _PAREN_HINT.sub(" ", str(text or ""))
+    if not _PHONE_CODE.search(bare):
+        return False
+    return not _PHONE_NUMBER_FIELD.search(bare)
 _SOCIAL = re.compile(
     r"facebook|twitter|\bx\s*\(|instagram|tiktok|github|portfolio|personal (web)?site|^\W*website\W*$|blog|social media (profile|link|url)",
     re.I,
 )
-_REFERRAL = re.compile(r"referr(er|ed|al)|recruitment agency|agency name|employee referral", re.I)
+_REFERRAL = re.compile(r"\\breferr(er|ed|al)\\b|recruitment agency|agency name|employee referral", re.I)
 
 _ID_EXCLUDE_RE = re.compile(
     r"passport|護照|student id|matric|employee id|job id|tax|bank|apple id|user id|"
@@ -1322,6 +1349,9 @@ def rule_text(q: str, region: str | None = None):
     if not is_question and re.fullmatch(r"(country|country of residence|country/region|目前國家|國家)", ql):
         country = facts.get("國家", "")
         return (country, "個人檔案(Country)") if country else None
+    if not is_question and re.search(r"preferred (first )?name|\bnickname\b|慣用名|偏好稱呼", ql):
+        pref = facts.get("Preferred name", "") or facts.get("First name", "")
+        return (pref, "個人檔案(Preferred Name)") if pref else None
     if not is_question and re.fullmatch(r"(e-?mail(\s+address)?|電子郵件|信箱)", ql):
         email = facts.get("Email", "")
         return (email, "個人檔案(Email)") if email else None
@@ -1352,7 +1382,7 @@ def rule_text(q: str, region: str | None = None):
         return "N/A", "標準答案：無推薦人／仲介"
 
     # 13. 電話國碼
-    if _PHONE_CODE.search(ql):
+    if _is_phone_code_field(ql):
         phone_code, used_region_kw = _resolve_phone_code(facts, reg)
         if not phone_code:
             return ASK_USER, "未設定電話國碼，需使用者確認"
@@ -1430,9 +1460,28 @@ def clean_short_answer(ans: str, question: str) -> str:
     return first
 
 
+def _strip_echoed_question(ans: str, question: str) -> str:
+    """本地模型常把題目原樣抄在第一行再開始作答，那一行會跟著填進表單。"""
+    q = re.sub(r"\s+", " ", str(question or "")).strip().strip("*:：").rstrip("?？。.").lower()
+    if len(q) < 8:
+        return ans
+    out = list(str(ans or "").splitlines())
+    while out:
+        line = re.sub(r"\s+", " ", out[0]).strip().strip("*:：").rstrip("?？。.").lower()
+        if not line:
+            out.pop(0)
+            continue
+        if line == q or (line.startswith(q) and len(line) <= len(q) + 3):
+            out.pop(0)
+            continue
+        break
+    return "\n".join(out).strip()
+
+
 def clean_open_answer(ans: str, question: str) -> str:
     """長答案：拿掉 Markdown、題目是英文時去掉中文段落、整段是說明文字就回空字串。"""
     ans = _strip_think(ans).replace("**", "")
+    ans = _strip_echoed_question(ans, question)
     paras = [p.strip() for p in re.split(r"\n\s*\n", ans) if p.strip()]
     if not _has_cjk(question):
         paras = [p for p in paras if not _has_cjk(p)]

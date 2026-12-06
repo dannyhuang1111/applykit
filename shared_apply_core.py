@@ -118,7 +118,7 @@ EXPECTED_SALARY = _fact("期望月薪")
 PENDING_USER_QUESTIONS: list[dict] = []
 
 _SENSITIVE_ID_REFERRAL_RE = re.compile(
-    r"referr(er|ed|al)|recruitment agency|agency name|employee referral",
+    r"\\breferr(er|ed|al)\\b|recruitment agency|agency name|employee referral",
     re.I,
 )
 _SENSITIVE_ID_EXCLUDE_RE = re.compile(
@@ -202,6 +202,25 @@ def ask_open_question(
         )
 
 
+# 要求描述具體經歷的題目。個人檔案的 experience 段落留空時，本地模型手上沒有素材，
+# 只會生一個沒發生過的專案出來——那是在申請表上說假話，比留空嚴重得多。
+_NEEDS_EXPERIENCE = re.compile(
+    r"describe\s+(a|an|your|one)\b.{0,40}\b(project|experience|achievement|challenge|situation|time)|"
+    r"tell us about\s+(a|an|your)\b|give (us )?an example|walk us through|"
+    r"what (have|did) you (do|build|work)|most (proud|significant|challenging)|"
+    r"請描述|請舉例|說明你曾經|舉一個",
+    re.I,
+)
+
+
+def _has_experience_material() -> bool:
+    try:
+        f = _facts()
+    except Exception:
+        return True   # 讀不到就不要多管，交給既有流程
+    return bool(str(f.get("經歷摘要") or "").strip() or str(f.get("專案") or "").strip())
+
+
 def ask_claude_or_local_fallback(
     question_text: str,
     job_info: dict | None = None,
@@ -211,6 +230,16 @@ def ask_claude_or_local_fallback(
 ) -> str:
     """開放式問答擬答：改用 answerers.answer_question() 依設定順序嘗試各後端。
     證件號碼永遠回傳 ASK_USER；無法回答或標記 needs_user=True 時記錄並回傳空字串。"""
+    if _NEEDS_EXPERIENCE.search(str(question_text or "")) and not _has_experience_material():
+        record_pending_question(
+            question_text, job_info,
+            AnswerResult(answer="", provider="guard", needs_user=True,
+                         reason="個人檔案的 experience 段落是空的，沒有素材可以答這題"),
+        )
+        print(f"    [開放問答待確認] 欄位「{str(question_text)[:60]}」要具體經歷，"
+              f"但個人檔案沒填 experience——不編造，留給你自己答")
+        return ""
+
     res = ask_open_question(
         question_text,
         job_info=job_info,

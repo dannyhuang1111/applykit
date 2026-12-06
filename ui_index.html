@@ -199,6 +199,9 @@ async function renderSetup(){
       }else if(f.choices.length){
         input=el("select",{id,"data-path":f.path},
           ...f.choices.map(o=>el("option",{value:o,...(f.value===o?{selected:true}:{})},o)));
+      }else if(f.kind==="longtext"){
+        input=el("textarea",{id,"data-path":f.path,rows:"5"});
+        input.value=f.value||"";
       }else{
         input=el("input",{id,type:"text","data-path":f.path,value:f.value||""});
       }

@@ -62,6 +62,7 @@ def v_choice(opts):
 
 VALIDATORS = {
     "text": v_text,
+    "longtext": v_text,
     "email": v_email,
     "phone": v_phone,
     "ym": v_ym,
@@ -184,6 +185,19 @@ SECTIONS = [
         Field("availability", "credit_bearing", "這個實習要學校認列學分嗎？",
               kind="bool", required=True),
     ]),
+    Section("experience", "經歷與技能",
+            "開放式問答（為什麼想來、描述一個你做過的專案）只會用這一段的內容。"
+            "留空的話，本地模型手上沒有任何素材，答出來的東西會是編的——"
+            "填表時那會變成你在申請表上寫了沒做過的事。", [
+                Field("experience", "summary", "一段話講你是誰、做過什麼",
+                      kind="longtext", required=True,
+                      hint="三到五句。用過的工具、處理過的資料、做出來的東西，具體一點。"),
+                Field("experience", "projects", "兩三個具體專案或作業",
+                      kind="longtext",
+                      hint="一行一個。做了什麼、用什麼做、結果是什麼。"),
+                Field("experience", "skills", "技能", kind="csv",
+                      hint="逗號分隔。例：Python, SQL, pandas, scikit-learn"),
+            ]),
     Section("documents", "文件", "", [
         Field("documents", "resume", "履歷 PDF 的絕對路徑", kind="file", required=True),
         Field("documents", "transcript", "成績單 PDF 的絕對路徑", kind="file"),

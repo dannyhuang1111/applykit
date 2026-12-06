@@ -51,6 +51,13 @@ compensation:
   currency: "SGD"
   # 不想寫就留空，工具會在表單要求時填 "Negotiable"
 
+experience:
+  # 開放式問答（「為什麼想來」「描述一個你做過的專案」）只會用這一段。
+  # 留空的話本地模型手上沒有素材，答出來的會是編的——那是在申請表上寫沒做過的事。
+  summary: ""               # 三到五句：你是誰、用過什麼工具、做出來什麼
+  projects: ""              # 一行一個專案：做了什麼、怎麼做、結果是什麼
+  skills: []                # 例：[Python, SQL, pandas]
+
 documents:
   # 絕對路徑。工具只讀不改，也不會複製到別處。
   resume: ""                # 例：/Users/you/Documents/CV.pdf

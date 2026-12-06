@@ -61,9 +61,45 @@ def ask(prompt, current="", required=False, validate=None, hint=""):
         return val
 
 
+def ask_multiline(label, current, required, hint):
+    """多行輸入：空行結束。已有內容時直接按 Enter 保留。"""
+    print()
+    print(f"  {label}" + ("  （必填）" if required else "  （選填）"))
+    if hint:
+        print(f"    {hint}")
+    if current:
+        first = current.splitlines()[0]
+        print(f"    目前：{first[:60]}{'…' if len(current) > 60 else ''}")
+        print("    直接按 Enter 保留原本的，或開始打新的（空行結束）")
+    else:
+        print("    一行一句，打完按兩次 Enter")
+    lines = []
+    while True:
+        try:
+            line = input("    > ")
+        except EOFError:
+            break
+        if not line.strip():
+            break
+        lines.append(line.rstrip())
+    text = "\n".join(lines).strip()
+    if not text and current:
+        return current
+    while required and not text:
+        print("    這是必填的。")
+        try:
+            line = input("    > ")
+        except EOFError:
+            return current
+        text = line.strip()
+    return text
+
+
 def ask_field(field, current):
-    """照欄位定義問一題。bool 與 choice 自己帶選項提示。"""
+    """照欄位定義問一題。bool 與 choice 自己帶選項提示，longtext 走多行輸入。"""
     label = field.label
+    if field.kind == "longtext":
+        return ask_multiline(label, current, field.required, field.hint)
     if field.kind == "bool":
         label += " (yes/no)"
     elif field.choices:

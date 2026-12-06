@@ -976,3 +976,92 @@ def test_background_check_consent_is_never_ticked_and_halts_submission(tmp_path,
                 await browser.close()
 
     asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# 8. 以真實背景跑完整表單時抓到的五個欄位對應錯誤（2026-12-06）
+# ---------------------------------------------------------------------------
+
+
+def test_preferred_name_is_not_mistaken_for_a_referral_field(tmp_path, monkeypatch):
+    """"preferred name" 裡面含有 "referred"，子字串比對會把慣用名答成 N/A。"""
+    _write_temp_profile(tmp_path, monkeypatch)
+
+    import answer_facts
+    import external_apply_agent
+
+    importlib.reload(answer_facts)
+    importlib.reload(external_apply_agent)
+
+    assert external_apply_agent.match_fact_for_text_field("Preferred Name")[0] == "Ada"
+    assert external_apply_agent.match_fact_for_text_field("Referred by")[0] == "N/A"
+    assert answer_facts._REFERRAL.search("Employee referral name")
+    assert not answer_facts._REFERRAL.search("Preferred Name")
+
+
+def test_previous_education_fields_are_not_filled_with_the_current_school(tmp_path, monkeypatch):
+    _write_temp_profile(tmp_path, monkeypatch)
+
+    import external_apply_agent
+
+    importlib.reload(external_apply_agent)
+    m = external_apply_agent.match_fact_for_text_field
+    assert m("Current School / University")[0] == "Nanyang Technological University"
+    assert m("Previous Institution")[0] == "Example College"
+    assert m("Undergraduate University")[0] == "Example College"
+    assert m("Previous Qualification")[0] == "Bachelor of Science"
+    assert m("Highest qualification obtained")[0] == "Bachelor of Science"
+
+
+def test_phone_field_with_a_country_code_hint_gets_the_whole_number(tmp_path, monkeypatch):
+    """「Mobile Number (with country code)」要完整號碼；只有「Country Code」才填國碼。"""
+    _write_temp_profile(tmp_path, monkeypatch)
+
+    import answer_facts
+
+    importlib.reload(answer_facts)
+    assert answer_facts._is_phone_code_field("Country Code") is True
+    assert answer_facts._is_phone_code_field("Phone country code") is True
+    assert answer_facts._is_phone_code_field("國碼") is True
+    assert answer_facts._is_phone_code_field("Mobile Number (with country code)") is False
+    assert answer_facts._is_phone_code_field("手機號碼（含國碼）") is False
+    assert answer_facts._is_phone_code_field("Contact Number") is False
+
+
+def test_model_answer_does_not_keep_the_question_it_echoed_back(tmp_path, monkeypatch):
+    _write_temp_profile(tmp_path, monkeypatch)
+
+    import answer_facts
+
+    importlib.reload(answer_facts)
+    q = "Describe a data project you have worked on."
+    echoed = "Describe a data project you have worked on.  \nI led the invoice analysis."
+    assert answer_facts.clean_open_answer(echoed, q) == "I led the invoice analysis."
+    assert answer_facts.clean_open_answer("I led the invoice analysis.", q) == "I led the invoice analysis."
+
+
+def test_experience_questions_stop_instead_of_inventing_a_project(tmp_path, monkeypatch):
+    """profile 沒填 experience 時，要具體經歷的題目一律留給使用者，不給模型編。"""
+    _write_temp_profile(tmp_path, monkeypatch, providers=["rules_only"])
+
+    importlib.reload(shared_apply_core)
+    monkeypatch.setattr(
+        shared_apply_core, "ask_open_question",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("不該問模型")),
+    )
+    shared_apply_core.PENDING_USER_QUESTIONS.clear()
+
+    assert shared_apply_core.ask_claude_or_local_fallback(
+        "Describe a data project you have worked on.", {}) == ""
+    assert shared_apply_core.ask_claude_or_local_fallback(
+        "Tell us about a time you led a team.", {}) == ""
+    assert len(shared_apply_core.PENDING_USER_QUESTIONS) == 2
+
+    # 填了 experience 之後就正常交給 answerers
+    prof = yaml.safe_load((tmp_path / "profile.yaml").read_text(encoding="utf-8"))
+    prof["experience"] = {"summary": "Analyst with three years of Python.",
+                          "projects": "", "skills": []}
+    (tmp_path / "profile.yaml").write_text(
+        yaml.safe_dump(prof, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    applykit_profile._cache = None
+    assert shared_apply_core._has_experience_material() is True

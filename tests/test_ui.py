@@ -172,6 +172,8 @@ def _full_values():
         "location.postal_code": "100000", "location.country": "Singapore",
         "work_authorization.status": "Student Pass",
         "work_authorization.needs_sponsorship": "no",
+        "experience.summary": "Analyst with coursework in statistics and machine learning.",
+        "experience.projects": "", "experience.skills": "Python, SQL",
         "education.current_school": "Example University",
         "education.degree": "MSc Data Science", "education.enrolment": "",
         "education.expected_graduation": "2026-07",

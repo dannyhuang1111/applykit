@@ -90,7 +90,17 @@ def facts() -> dict:
         "預計畢業": _g("education", "expected_graduation"),
         "大學": (f'{_g("education", "previous_school")}，{_g("education", "previous_degree")}'
                if _g("education", "previous_school") else ""),
+        # 表單常把「前一個學校」和「前一個學位」分成兩欄問，合併字串填不進去。
+        "前一學校": _g("education", "previous_school"),
+        "前一學位": _g("education", "previous_degree"),
         "GPA": _g("education", "gpa"),
+
+        # 開放式問答唯一的素材來源。空的話本地模型就只能編，見 README。
+        "經歷摘要": _g("experience", "summary"),
+        "專案": _g("experience", "projects"),
+        "技能": ", ".join((get_profile().get("experience") or {}).get("skills") or [])
+                if isinstance((get_profile().get("experience") or {}).get("skills"), list)
+                else _g("experience", "skills"),
 
         "工作許可身分": _g("work_authorization", "status"),
         "需要雇主協辦工作許可": "Yes" if _b("work_authorization", "needs_sponsorship") else "No",
