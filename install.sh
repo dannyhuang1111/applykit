@@ -91,6 +91,7 @@ case "\$cmd" in
   doctor) exec "\$VPY" "\$DIR/doctor.py" "\$@" ;;
   setup)  exec "\$VPY" "\$DIR/setup.py" "\$@" ;;
   scan)   exec "\$VPY" "\$DIR/scan.py" "\$@" ;;
+  schedule) exec "\$VPY" "\$DIR/scheduler.py" "\$@" ;;
   track)  exec "\$VPY" "\$DIR/tracker.py" "\$@" ;;
   mail)   exec "\$VPY" "\$DIR/local_mail_tracker.py" "\$@" ;;
   ui)     exec "\$VPY" "\$DIR/ui.py" "\$@" ;;
@@ -103,6 +104,10 @@ case "\$cmd" in
   setup               建立或修改個人檔案
   scan --dry-run      巡查並列出會投什麼，不送出
   scan                巡查後投遞
+  schedule add --at HH:MM  設定每日排程（預設 --dry-run，不送出）
+  schedule list            列出目前設定的排程
+  schedule remove          移除排程
+  schedule status          查看後端、模式、下次與上次執行結果
   track <子命令>      查看或修改投遞狀態
   mail                讀信更新投遞階段
   ui                  開本機網頁介面（不會送出申請）

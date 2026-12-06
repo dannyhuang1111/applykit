@@ -150,6 +150,45 @@ ollama pull qwen3:8b     # 約 5GB
 
 ---
 
+## 每天自動跑（排程）
+
+```bash
+./applykit schedule add --at 09:00
+```
+
+預設只會排程執行 `scan.py --dry-run`（**只巡查與評分，不送出任何申請**），
+讓你每天早上固定看一次清單確認它挑的職缺正不正常。
+
+常用子命令：
+
+```bash
+./applykit schedule add --at 09:00   # 設定每日 09:00 排程（預設 --dry-run）
+./applykit schedule list             # 查看目前排程、模式、後端與啟用狀態
+./applykit schedule status           # 查看後端、模式、下次與上次執行結果
+./applykit schedule remove           # 移除排程設定與系統排程工作
+```
+
+要讓排程真的自動送出申請，必須明確加上 `--i-know-this-submits`：
+
+```bash
+./applykit schedule add --at 09:00 --i-know-this-submits
+```
+
+> **警告**：啟用 `--i-know-this-submits` 後，排程執行時**不會帶 `--dry-run`**，
+> 會在你不在電腦前的時候自動送出申請。請務必先用預設的 `--dry-run` 排程跑幾天、
+> 確認挑選結果沒問題後再開啟。
+
+跨平台後端會依作業系統自動選擇（也可以 `--backend` 指定）：
+
+- **macOS**：`launchd`（寫入 `~/Library/LaunchAgents/com.applykit.scan.plist` 並用 `launchctl` 載入）
+- **Windows**：工作排程器（產生 `schtasks` 指令與 Task Scheduler XML；在 Windows 上會直接透過 `schtasks` 套用）
+- **Linux**：優先使用 `systemd --user` timer（`~/.config/systemd/user/applykit-scan.*`）；若系統沒有可用的 `systemd --user`，會自動退回 `crontab`（只管理帶有 `# applykit-schedule` 標記的那一行，不會覆蓋其他既有排程）
+- **無法偵測或未支援的平台**：印出原因與完整的手動設定指令
+
+執行紀錄與日誌預設存在 `~/.applykit/`（或 `APPLYKIT_DIR` 環境變數指定的目錄）下的 `schedule.json`、`schedule_status.json` 與 `logs/schedule.log`。
+
+---
+
 ## 這個工具不做的四件事
 
 這不是還沒做，是刻意不做。
@@ -228,6 +267,7 @@ ollama pull qwen3:8b     # 約 5GB
 | 檔案 | 作用 |
 |---|---|
 | `scan.py` | **單一入口**：巡查、評分、路由、派送 |
+| `scheduler.py` | 跨平台每日排程（launchd / Windows 工作排程器 / systemd / crontab），預設 `--dry-run` |
 | `ui.py` / `ui_index.html` | 本機網頁介面，只綁 127.0.0.1，不送出申請 |
 | `local_fast_scan.py` | 巡查職缺並用本地模型評分 |
 | `form_harness.py` | 表單抽象層與送出前的不變量檢查 |
@@ -268,7 +308,7 @@ ollama pull qwen3:8b     # 約 5GB
 
 還沒做的：
 
-- 排程只有 macOS 的 launchd 版本，Windows 要自己設工作排程器
+- 其他無法自動偵測或未支援的作業系統環境，排程仍需依 `./applykit schedule` 輸出的指令手動設定（macOS launchd、Windows 工作排程器與 Linux systemd／crontab 已支援）
 - 網頁介面只涵蓋設定、審核與追蹤，排程與投遞仍然在終端機
 - Windows 原生 PowerShell 安裝器（`install.ps1` 與 `applykit.cmd`）已加上，但尚未在 Windows 實機驗證
 - 答題規則的地區包目前只有 `regions/sg.yaml`，其他地區退回 `_default.yaml`，
