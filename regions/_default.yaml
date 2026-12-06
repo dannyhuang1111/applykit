@@ -6,6 +6,15 @@ is_default: true
 default_phone_code: null
 phone_country_keywords: []
 
+date_format: "YYYY-MM-DD"
+address_format:
+  fields:
+    - "address"
+    - "city"
+    - "postal_code"
+    - "country"
+  notes: "Use ISO YYYY-MM-DD unless the form explicitly requests a region-specific date format."
+
 # 預設不做任何地區專屬身分假設（不假設 Student Pass、不假設 Non-PR）
 work_authorization:
   pass_types: []
@@ -94,7 +103,6 @@ region_specific_patterns:
       - "\\bsingaporean\\b"
       - "新加坡公民"
       - "新加坡永久居民"
-      - "citizen(?:ship)?\\s*(?:or|/|&)\\s*(?:pr|permanent resident)"
     option_patterns:
       - "\\bsingapore\\s*citizen\\b"
       - "\\bsingapore\\s*pr\\b"
@@ -185,3 +193,99 @@ region_specific_patterns:
       - "\\bsgd\\b"
       - "(?:^|[^a-z])s\\$\\s*\\d"
       - "\\bsg\\$\\s*\\d"
+
+  tw_id_military:
+    question_patterns:
+      - "身份證字號"
+      - "身分證字號"
+      - "統一證號"
+      - "居留證號"
+      - "兵役"
+      - "役畢"
+      - "免役"
+      - "未役"
+      - "替代役"
+      - "勞健保"
+      - "民國年"
+    option_patterns:
+      - "役畢"
+      - "免役"
+      - "未役"
+      - "替代役"
+
+  tw_work_auth:
+    question_patterns:
+      - "台灣公民|臺灣公民|中華民國國民|本國籍"
+      - "永久居留證|\\baprc\\b"
+      - "就業金卡|employment\\s*gold\\s*card"
+      - "外僑居留證|僑外生工作許可|學生工作許可|依親居留"
+      - "在(?:台灣|臺灣)(?:合法)?工作|(?:legally\\s+)?authori[sz]ed\\s+to\\s+work\\s+in\\s+taiwan|right\\s+to\\s+work\\s+in\\s+taiwan"
+    option_patterns:
+      - "台灣公民|臺灣公民|中華民國國民"
+      - "永久居留證|\\baprc\\b"
+      - "就業金卡|employment\\s*gold\\s*card"
+      - "外僑居留證|僑外生工作許可|學生工作許可|依親居留"
+
+  tw_annual_salary_months:
+    question_patterns:
+      - "期待年薪"
+      - "年薪.*個月"
+      - "保障年薪"
+    option_patterns:
+      - "14\\s*個月"
+      - "13\\s*個月"
+
+  us_ssn_eeo:
+    question_patterns:
+      - "\\bssn\\b|social\\s+security\\s*(?:number|no\\.?|#)?|\\bitin\\b"
+      - "\\beeo\\b|equal\\s+employment\\s+opportunity|voluntary\\s+self[- ]?identification"
+      - "race\\s*/\\s*ethnicity|\\brace\\b.*\\bethnicity\\b|hispanic\\s+or\\s+latino"
+      - "protected\\s+veteran|veteran\\s+status|disability\\s+status"
+      - "security\\s+clearance|\\bitar\\b|export\\s+control|\\bu\\.?s\\.?\\s*person\\b"
+    option_patterns:
+      - "hispanic\\s+or\\s+latino|protected\\s+veteran"
+
+  us_work_auth:
+    question_patterns:
+      - "\\bu\\.?s\\.?\\s*citizen|\\bunited\\s+states\\s*citizen"
+      - "green\\s*card|lawful\\s+permanent\\s+resident"
+      - "\\bf-?1\\s*(?:opt|cpt|student|visa)?\\b|\\bopt\\s*/\\s*cpt\\b|\\bh-?1b\\b|\\btn\\s*visa\\b|\\bl-?1\\s*(?:visa|status)\\b|\\bo-?1\\s*(?:visa|status)\\b"
+      - "employment\\s+authorization\\s+document|\\bead\\b.*(?:work|employment|authoriz)"
+      - "(?:legally\\s+)?authori[sz]ed\\s+to\\s+work\\s+in\\s+(?:the\\s+)?(?:u\\.?s\\.?a?|united\\s+states)"
+    option_patterns:
+      - "\\bu\\.?s\\.?\\s*citizen|green\\s*card|\\bf-?1\\s*(?:opt|cpt|student|visa)\\b|\\bh-?1b\\b|\\btn\\s*visa\\b"
+
+  uk_rtw_ni:
+    question_patterns:
+      - "share\\s*code"
+      - "national\\s+insurance|\\bni\\s*(?:number|no\\.?|#)\\b|\\bnino\\b"
+      - "\\bdbs\\s*(?:check|certificate|clearance)\\b"
+    option_patterns:
+      - "share\\s*code|\\bnino\\b|\\bdbs\\s*check\\b"
+
+  uk_work_auth:
+    question_patterns:
+      - "british\\s*citizen|\\buk\\s*citizen\\b|\\bu\\.k\\.\\s*citizen\\b"
+      - "indefinite\\s+leave\\s+to\\s+remain|\\bilr\\b|settled\\s+status|pre[- ]?settled"
+      - "skilled\\s+worker\\s*(?:visa|route)|graduate\\s*(?:visa|route)|youth\\s+mobility|\\bstudent\\s*(?:visa|route)\\b"
+      - "(?:right|authori[sz]ed|eligible)\\s+to\\s+work\\s+in\\s+(?:the\\s+)?(?:uk|u\\.k\\.|united\\s+kingdom)"
+    option_patterns:
+      - "british\\s*citizen|indefinite\\s+leave\\s+to\\s+remain|\\bilr\\b|pre[- ]?settled|settled\\s+status|skilled\\s+worker\\s+visa|graduate\\s+visa"
+
+  eu_work_auth:
+    question_patterns:
+      - "\\beu\\s*/\\s*eea\\b|european\\s+union\\s*citizen|eu\\s*blue\\s*card|student\\s*(?:residence\\s*)?permit"
+      - "(?:right|authori[sz]ed|eligible)\\s+to\\s+work\\s+in\\s+(?:the\\s+)?(?:eu|eea|european\\s+union)"
+    option_patterns:
+      - "\\beu\\s*/\\s*eea\\b|eu\\s*blue\\s*card"
+
+  eu_tax_id_iban:
+    question_patterns:
+      - "schengen"
+      - "tax\\s*(?:id|identification)\\s*number|(?:tax|eu)\\s*tin\\b|\\btin\\s*(?:number|no\\.?|#)|steuer-?id|codice\\s+fiscale|\\biban\\b"
+    option_patterns: []
+
+  citizenship_pr:
+    question_patterns:
+      - "citizen(?:ship)?\\s*(?:or|/|&)\\s*(?:pr|permanent resident)"
+    option_patterns: []

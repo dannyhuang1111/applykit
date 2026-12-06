@@ -143,3 +143,38 @@ def load_region(region_code: str | None = None) -> dict[str, Any]:
     result["effective_region"] = requested
     result["is_default"] = False
     return result
+
+
+def list_regions(include_default: bool = False) -> list[dict[str, Any]]:
+    """回傳 regions/*.yaml 可用地區清單，依代碼排序。
+
+    預設略過 _default.yaml；include_default=True 時一併回傳。
+    code 與 name 直接取自各 YAML 檔內容，不寫死於程式碼。
+    """
+    items: list[dict[str, Any]] = []
+    for path in sorted(REGIONS_DIR.glob("*.yaml")):
+        stem = path.stem.strip().lower()
+        if not _SAFE_CODE_RE.fullmatch(stem):
+            continue
+        cfg = _load_yaml_dict(path)
+        code = str(cfg.get("code") or stem).strip().lower()
+        is_default = (
+            bool(cfg.get("is_default", code == "_default"))
+            or code == "_default"
+            or stem == "_default"
+        )
+        if is_default and not include_default:
+            continue
+        name = str(cfg.get("name") or code).strip()
+        salary_cfg = cfg.get("salary") if isinstance(cfg.get("salary"), dict) else {}
+        items.append(
+            {
+                "code": code,
+                "name": name,
+                "is_default": is_default,
+                "default_phone_code": cfg.get("default_phone_code"),
+                "currency": salary_cfg.get("currency"),
+            }
+        )
+    items.sort(key=lambda r: (0 if r["is_default"] else 1, r["code"]))
+    return items

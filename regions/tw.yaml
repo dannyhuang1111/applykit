@@ -1,0 +1,379 @@
+code: "tw"
+name: "Taiwan"
+is_default: false
+
+# 僅在 profile 未填電話國碼時才使用地區預設
+default_phone_code: "+886"
+phone_country_keywords:
+  - "taiwan"
+  - "台灣"
+  - "臺灣"
+  - "+886"
+  - "+ 886"
+
+date_format: "YYYY-MM-DD"
+date_format_notes: "Taiwan ATS forms typically expect YYYY-MM-DD or YYYY/MM/DD; if ROC year (民國年) is requested, return ASK_USER."
+address_format:
+  fields:
+    - "postal_code"
+    - "city_county"
+    - "district"
+    - "street"
+  postal_code_pattern: "^\\d{3}(?:\\d{2,3})?$"
+  notes: "Taiwan addresses use 3-digit, 5-digit, or 6-digit postal codes (郵遞區號), city/county (縣市), district/township (鄉鎮市區), and street."
+
+work_authorization:
+  pass_types:
+    - id: "student_work_permit"
+      label: "Student Work Permit (學生工作許可 / 僑外生工作許可)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      # 學生工作許可受限於在學與工時上限（學期中每週 20 小時），不可高估為無條件正職授權
+      authorized_to_work: null
+      profile_patterns:
+        - "學生工作許可"
+        - "僑外生工作許可"
+        - "student\\s*work\\s*permit"
+        - "student\\s*(?:arc|permit)"
+        - "外國學生"
+        - "留學生"
+      option_patterns:
+        - "學生工作許可"
+        - "僑外生工作許可"
+        - "student\\s*work\\s*permit"
+
+    - id: "dependant_arc"
+      label: "Dependant ARC (依親居留)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      # 依親居留是否免工作許可取決於依親對象身分，需使用者本人確認
+      authorized_to_work: null
+      profile_patterns:
+        - "依親居留"
+        - "depend[ae]nt\\s*(?:resident|arc|permit)"
+      option_patterns:
+        - "依親居留"
+        - "depend[ae]nt\\s*(?:resident|arc|permit)"
+
+    - id: "gold_card"
+      label: "Employment Gold Card (就業金卡)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_to_work: true
+      profile_patterns:
+        - "就業金卡"
+        - "employment\\s*gold\\s*card"
+        - "gold\\s*card"
+      option_patterns:
+        - "就業金卡"
+        - "employment\\s*gold\\s*card"
+        - "gold\\s*card"
+
+    - id: "pr"
+      label: "Alien Permanent Resident Certificate (APRC / 永久居留證)"
+      is_citizen: false
+      is_pr: true
+      is_citizen_or_pr: true
+      authorized_to_work: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:taiwan\\s+)?(?:pr|permanent\\s+resident|aprc)\\b"
+        - "非永久居留"
+        - "citizen\\s*/\\s*pr\\b"
+      profile_patterns:
+        - "永久居留"
+        - "\\baprc\\b"
+        - "permanent\\s+resident"
+        - "\\btaiwan\\s*pr\\b"
+        - "\\bpr\\b"
+      option_patterns:
+        - "永久居留"
+        - "\\baprc\\b"
+        - "permanent\\s+resident"
+        - "\\btaiwan\\s*pr\\b"
+        - "^\\W*pr\\b"
+
+    - id: "arc"
+      label: "Alien Resident Certificate / Work Permit (外僑居留證 / 工作許可)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_to_work: true
+      negated_patterns:
+        - "永久居留"
+        - "\\baprc\\b"
+        - "就業金卡"
+        - "gold\\s*card"
+        - "依親"
+        - "學生"
+        - "student"
+        - "僑外生"
+        - "無工作許可"
+      profile_patterns:
+        - "外僑居留"
+        - "工作許可"
+        - "工作證"
+        - "\\barc\\b"
+        - "\\bwork\\s*permit\\b"
+        - "alien\\s*resident"
+      option_patterns:
+        - "外僑居留"
+        - "工作許可"
+        - "工作證"
+        - "\\barc\\b"
+        - "\\bwork\\s*permit\\b"
+        - "alien\\s*resident"
+
+    - id: "citizen"
+      label: "Taiwan Citizen / ROC National (台灣公民/國民)"
+      is_citizen: true
+      is_pr: false
+      is_citizen_or_pr: true
+      authorized_to_work: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:taiwan|taiwanese|roc)?\\s*(?:citizen|national)\\b"
+        - "非(?:台灣|臺灣|中華民國)?(?:公民|國民)"
+        - "外國人"
+      profile_patterns:
+        - "台灣公民"
+        - "臺灣公民"
+        - "台灣國民"
+        - "臺灣國民"
+        - "中華民國國民"
+        - "本國籍"
+        - "\\btaiwan(?:ese)?\\s*(?:citizen|national)\\b"
+        - "\\broc\\s*(?:citizen|national)\\b"
+        - "\\bcitizen\\b"
+      option_patterns:
+        - "台灣公民"
+        - "臺灣公民"
+        - "台灣國民"
+        - "臺灣國民"
+        - "中華民國國民"
+        - "本國籍"
+        - "\\btaiwan(?:ese)?\\s*(?:citizen|national)\\b"
+        - "\\broc\\s*(?:citizen|national)\\b"
+        - "^\\W*citizen\\b"
+
+  non_citizen_fallback_patterns:
+    - "work\\s*permit"
+    - "\\barc\\b"
+    - "foreign\\s*(?:national|worker|resident)"
+    - "外籍"
+    - "外國人"
+    - "non[- ]?(?:citizen|resident)"
+    - "^\\W*others?\\b"
+    - "\\bother\\b"
+
+salary:
+  currency: "TWD"
+  currency_symbols:
+    - "twd"
+    - "nt$"
+    - "ntd"
+    - "台幣"
+    - "臺幣"
+    - "新台幣"
+    - "新臺幣"
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "月薪"
+    - "薪資"
+    - "薪水"
+    - "津貼"
+    - "待遇"
+    - "期望待遇"
+  common_brackets:
+    - "< 30000"
+    - "30000 - 45000"
+    - "45000 - 65000"
+    - "65000+"
+
+education:
+  school_aliases:
+    ntu:
+      - "national taiwan university"
+      - "ntu"
+      - "國立台灣大學"
+      - "國立臺灣大學"
+      - "台灣大學"
+      - "臺灣大學"
+      - "台大"
+      - "臺大"
+    nthu:
+      - "national tsing hua university"
+      - "nthu"
+      - "國立清華大學"
+      - "清華大學"
+      - "清大"
+    nycu:
+      - "national yang ming chiao tung university"
+      - "nycu"
+      - "national chiao tung university"
+      - "nctu"
+      - "國立陽明交通大學"
+      - "陽明交通大學"
+      - "陽明交大"
+      - "交通大學"
+      - "交大"
+    ncku:
+      - "national cheng kung university"
+      - "ncku"
+      - "國立成功大學"
+      - "成功大學"
+      - "成大"
+    nccu:
+      - "national chengchi university"
+      - "nccu"
+      - "國立政治大學"
+      - "政治大學"
+      - "政大"
+    ntust:
+      - "national taiwan university of science and technology"
+      - "taiwan tech"
+      - "ntust"
+      - "國立台灣科技大學"
+      - "國立臺灣科技大學"
+      - "台灣科技大學"
+      - "臺灣科技大學"
+      - "台科大"
+      - "臺科大"
+    ntut:
+      - "national taipei university of technology"
+      - "taipei tech"
+      - "ntut"
+      - "國立台北科技大學"
+      - "國立臺北科技大學"
+      - "台北科技大學"
+      - "臺北科技大學"
+      - "北科大"
+    ncu:
+      - "national central university"
+      - "ncu"
+      - "國立中央大學"
+      - "中央大學"
+    nsysu:
+      - "national sun yat-sen university"
+      - "nsysu"
+      - "國立中山大學"
+      - "中山大學"
+    nchu:
+      - "national chung hsing university"
+      - "nchu"
+      - "國立中興大學"
+      - "中興大學"
+      - "興大"
+    ccu:
+      - "national chung cheng university"
+      - "ccu"
+      - "國立中正大學"
+      - "中正大學"
+    ntnu:
+      - "national taiwan normal university"
+      - "ntnu"
+      - "國立台灣師範大學"
+      - "國立臺灣師範大學"
+      - "台灣師範大學"
+      - "臺灣師範大學"
+      - "師大"
+    fju:
+      - "fu jen catholic university"
+      - "fju"
+      - "輔仁大學"
+      - "輔大"
+    tku:
+      - "tamkang university"
+      - "tku"
+      - "淡江大學"
+      - "淡大"
+    yzu:
+      - "yuan ze university"
+      - "yzu"
+      - "元智大學"
+    fcu:
+      - "feng chia university"
+      - "fcu"
+      - "逢甲大學"
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "associate"
+      - "專科"
+      - "二專"
+      - "五專"
+      - "副學士"
+      - "高職"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+      - "學士"
+      - "大學"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+      - "碩士"
+      - "研究所"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
+      - "博士"
+
+# 不應自動猜測的台灣常見表單欄位（證件號、兵役、勞健保、含幾個月年薪、民國年）
+region_specific_patterns:
+  tw_id_numbers:
+    question_patterns:
+      - "身分證字號"
+      - "身份證字號"
+      - "居留證號碼?"
+      - "統一證號"
+      - "緊急聯絡人.*身分證"
+    option_patterns:
+      - "身分證"
+      - "身份證"
+      - "居留證"
+  tw_military:
+    question_patterns:
+      - "兵役"
+      - "役畢"
+      - "免役"
+      - "未役"
+      - "替代役"
+      - "military\\s+service.*taiwan"
+    option_patterns:
+      - "役畢"
+      - "免役"
+      - "未役"
+      - "替代役"
+  tw_labor_health:
+    question_patterns:
+      - "勞健保"
+      - "勞保"
+      - "健保"
+      - "退保轉出"
+    option_patterns:
+      - "勞健保"
+  tw_annual_salary_months:
+    question_patterns:
+      - "期待年薪"
+      - "年薪.*個月"
+      - "保障年薪"
+    option_patterns:
+      - "14\\s*個月"
+      - "13\\s*個月"
+  tw_roc_date:
+    question_patterns:
+      - "民國年"
+      - "中華民國\\s*(?:\\d+\\s*年|紀年)"
+    option_patterns: []

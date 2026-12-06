@@ -1,0 +1,263 @@
+code: "eu"
+name: "European Union"
+is_default: false
+
+# 歐盟跨越多國電話國碼；禁止猜測 +33/+49，只使用 profile 的電話國碼，未填則回 ASK_USER
+default_phone_code: null
+phone_country_keywords: []
+
+date_format: "DD/MM/YYYY"
+date_format_notes: "EU ATS forms commonly use DD/MM/YYYY or ISO YYYY-MM-DD depending on member state."
+address_format:
+  fields:
+    - "street_and_house_number"
+    - "postal_code"
+    - "city"
+    - "country"
+  notes: "EU addresses typically use Street + House Number, Postal Code, City, and Country."
+
+work_authorization:
+  pass_types:
+    - id: "student_permit"
+      label: "Student Residence Permit"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      # 歐盟各國學生居留多有年度/每週工時限制，不可高估為無條件一般工作授權
+      authorized_to_work: null
+      profile_patterns:
+        - "student\\s*(?:residence\\s*)?permit"
+        - "student\\s*visa"
+      option_patterns:
+        - "student\\s*(?:residence\\s*)?permit"
+        - "student\\s*visa"
+
+    - id: "blue_card"
+      label: "EU Blue Card"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_to_work: true
+      profile_patterns:
+        - "(?:eu\\s*)?blue\\s*card"
+        - "blaue\\s*karte"
+        - "carte\\s*bleue"
+      option_patterns:
+        - "(?:eu\\s*)?blue\\s*card"
+        - "blaue\\s*karte"
+        - "carte\\s*bleue"
+
+    - id: "pr"
+      label: "Permanent Resident (EU Long-Term Residence)"
+      is_citizen: false
+      is_pr: true
+      is_citizen_or_pr: true
+      authorized_to_work: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:eu\\s+)?(?:pr|permanent\\s+resident|long[- ]?term\\s+residen)\\b"
+        - "citizen\\s*/\\s*(?:pr|permanent\\s+resident)\\b"
+      profile_patterns:
+        - "eu\\s*long[- ]?term\\s*residen(?:ce|t)"
+        - "permanent\\s+residen(?:t|ce)"
+        - "niederlassungserlaubnis"
+        - "carte\\s+de\\s+r[eé]sident"
+        - "\\bpr\\b"
+      option_patterns:
+        - "eu\\s*long[- ]?term\\s*residen(?:ce|t)"
+        - "permanent\\s+residen(?:t|ce)"
+        - "^\\W*pr\\b"
+
+    - id: "national_work_permit"
+      label: "National Work Permit / Residence Permit"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_to_work: true
+      negated_patterns:
+        - "student"
+        - "blue\\s*card"
+        - "permanent"
+        - "long[- ]?term"
+      profile_patterns:
+        - "national\\s*work\\s*permit"
+        - "\\bwork\\s*permit\\b"
+        - "\\bresidence\\s*permit\\b"
+        - "aufenthaltstitel"
+        - "titre\\s*de\\s*s[eé]jour"
+      option_patterns:
+        - "national\\s*work\\s*permit"
+        - "\\bwork\\s*permit\\b"
+        - "\\bresidence\\s*permit\\b"
+
+    - id: "citizen"
+      label: "EU/EEA/Swiss Citizen"
+      is_citizen: true
+      is_pr: false
+      is_citizen_or_pr: true
+      authorized_to_work: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:an?\\s+)?)(?:eu(?:/eea)?|eea|swiss|european)?\\s*citizen\\b"
+      profile_patterns:
+        - "\\beu\\s*/\\s*eea(?:\\s*/\\s*swiss)?\\s*citizen\\b"
+        - "\\beu\\s*citizen\\b"
+        - "\\beea\\s*citizen\\b"
+        - "\\bswiss\\s*citizen\\b"
+        - "european\\s*(?:union\\s*)?citizen"
+        - "\\bcitizen\\b"
+      option_patterns:
+        - "\\beu\\s*/\\s*eea(?:\\s*/\\s*swiss)?\\s*citizen\\b"
+        - "\\beu\\s*citizen\\b"
+        - "\\beea\\s*citizen\\b"
+        - "european\\s*(?:union\\s*)?citizen"
+        - "^\\W*citizen\\b"
+
+  non_citizen_fallback_patterns:
+    - "work\\s*permit"
+    - "residence\\s*permit"
+    - "non[- ]?(?:eu|eea|citizen|resident)"
+    - "third[- ]country\\s*national"
+    - "^\\W*others?\\b"
+    - "\\bother\\b"
+
+salary:
+  currency: "EUR"
+  currency_symbols:
+    - "eur"
+    - "€"
+    - "euro"
+    - "euros"
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "monthly gross"
+    - "月薪"
+    - "薪資"
+    - "津貼"
+    - "待遇"
+  common_brackets:
+    - "< 2000"
+    - "2000 - 3500"
+    - "3500 - 5000"
+    - "5000+"
+
+education:
+  school_aliases:
+    eth:
+      - "eth zurich"
+      - "eth zürich"
+      - "swiss federal institute of technology zurich"
+      - "eth"
+    epfl:
+      - "epfl"
+      - "école polytechnique fédérale de lausanne"
+      - "ecole polytechnique federale de lausanne"
+    tum:
+      - "technical university of munich"
+      - "technische universität münchen"
+      - "tum"
+    lmu:
+      - "ludwig-maximilians-universität münchen"
+      - "lmu munich"
+      - "lmu"
+    rwth:
+      - "rwth aachen university"
+      - "rwth aachen"
+      - "rwth"
+    tu_delft:
+      - "delft university of technology"
+      - "tu delft"
+    uva:
+      - "university of amsterdam"
+      - "uva"
+    ku_leuven:
+      - "ku leuven"
+      - "katholieke universiteit leuven"
+    sorbonne:
+      - "sorbonne university"
+      - "sorbonne université"
+      - "sorbonne"
+    polytechnique:
+      - "école polytechnique"
+      - "ecole polytechnique"
+    sciences_po:
+      - "sciences po"
+      - "paris institute of political studies"
+    hec_paris:
+      - "hec paris"
+    bocconi:
+      - "bocconi university"
+      - "università bocconi"
+      - "bocconi"
+    polimi:
+      - "politecnico di milano"
+      - "polimi"
+    kth:
+      - "kth royal institute of technology"
+      - "kth"
+    ucph:
+      - "university of copenhagen"
+      - "ucph"
+    tcd:
+      - "trinity college dublin"
+      - "tcd"
+    ucd:
+      - "university college dublin"
+      - "ucd"
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "associate"
+      - "bts"
+      - "dut"
+      - "ausbildung"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+      - "licence"
+      - "laurea"
+      - "grado"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+      - "msc"
+      - "diplom"
+      - "magister"
+      - "bac+5"
+      - "laurea magistrale"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
+      - "doktor"
+      - "doctorat"
+
+# 不應自動猜測的歐盟成員國專屬欄位（特定成員國許可、稅號/IBAN、各國證件號）
+region_specific_patterns:
+  eu_tax_id_iban:
+    question_patterns:
+      - "tax\\s*(?:id|identification)\\s*number"
+      - "(?:tax|eu)\\s*tin\\b"
+      - "\\btin\\s*(?:number|no\\.?|#)"
+      - "steuer-?id"
+      - "codice\\s+fiscale"
+      - "\\biban\\b"
+    option_patterns: []
+  eu_national_id:
+    question_patterns:
+      - "personal\\s+identity\\s+code"
+      - "\\bburger\\s*service\\s*nummer\\b|\\bbsn\\b"
+      - "\\bnie\\b\\s*(?:number|no\\.?|#)?|\\bnif\\b"
+    option_patterns: []
+  eu_member_state_permit:
+    question_patterns:
+      - "issuing\\s+(?:member\\s+state|country)"
+      - "schengen\\s+visa"
+    option_patterns: []
