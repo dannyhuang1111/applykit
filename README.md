@@ -55,8 +55,28 @@ Student Pass？Employment Pass？公民？需不需要雇主協辦？
 
 ### Windows
 
-目前安裝器是 bash 腳本，請在 **WSL** 或 **Git Bash** 裡跑 `./install.sh`。
-原生 PowerShell 版還沒做。
+在 PowerShell 裡執行原生安裝器（**未在 Windows 實機驗證**）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+若執行原則已允許本機腳本，也可以直接跑 `.\install.ps1`。它會建立獨立環境（`%USERPROFILE%\.applykit\venv`）、
+安裝相依套件與瀏覽器核心、檢查或產生 `.\applykit.cmd` 啟動器，並帶你建立個人檔案。
+
+沒有 Python 的話，安裝器會提示去 [python.org 下載](https://www.python.org/downloads/)
+（記得勾選 Add python.exe to PATH）或用 `winget install -e --id Python.Python.3.12`。
+Windows 憑證管理員透過 `keyring` 套件支援，會隨相依套件一併安裝，不用另外設。
+
+安裝後用 `.\applykit.cmd` 取代 `./applykit`：
+
+```powershell
+.\applykit.cmd setup
+.\applykit.cmd doctor
+.\applykit.cmd scan --dry-run
+```
+
+> 備案：如果原生 PowerShell 流程在你的環境遇到問題，仍然可以在 **WSL** 或 **Git Bash** 裡跑 `./install.sh`。
 
 ### Linux
 
@@ -202,6 +222,7 @@ ollama pull qwen3:8b     # 約 5GB
 | `applykit_profile.py` | 個人檔案載入層，管線只跟這支說話 |
 | `secrets_store.py` | 憑證存取，一律走系統鑰匙圈 |
 | `profile.example.yaml` | 個人檔案的完整欄位說明 |
+| `install.ps1` / `applykit.cmd` | Windows 原生 PowerShell 安裝器與啟動器（未在 Windows 實機驗證） |
 
 ### 管線
 | 檔案 | 作用 |
@@ -249,6 +270,6 @@ ollama pull qwen3:8b     # 約 5GB
 
 - 排程只有 macOS 的 launchd 版本，Windows 要自己設工作排程器
 - 網頁介面只涵蓋設定、審核與追蹤，排程與投遞仍然在終端機
-- Windows 安裝器只有手動步驟，沒有 PowerShell 版
+- Windows 原生 PowerShell 安裝器（`install.ps1` 與 `applykit.cmd`）已加上，但尚未在 Windows 實機驗證
 - 答題規則的地區包目前只有 `regions/sg.yaml`，其他地區退回 `_default.yaml`，
   地區專屬題目會回 `ASK_USER` 讓你自己答
