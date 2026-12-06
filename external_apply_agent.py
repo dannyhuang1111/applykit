@@ -143,6 +143,30 @@ def _extract_grad_year(grad_str: str) -> str:
     return m.group(1) if m else ""
 
 
+# 欄位標籤自己會講要什麼格式。只回年份會把「Expected Graduation (YYYY-MM)」填成
+# 「2026」——真實投遞打到假 ATS 時就是這樣少了月份。
+_GRAD_FORMATS = (
+    (re.compile(r"yyyy\s*[-/.]\s*mm", re.I), "{y}-{m}"),
+    (re.compile(r"mm\s*[-/.]\s*yyyy", re.I), "{m}-{y}"),
+    (re.compile(r"\bmonth\b.{0,20}\byear\b|\byear\b.{0,20}\bmonth\b", re.I), "{y}-{m}"),
+)
+
+
+def _grad_for_label(label: str, grad_raw: str) -> str:
+    """照標籤要求的格式回畢業時間；標籤沒指定月份就只回年份（原本的行為）。"""
+    raw = str(grad_raw or "").strip()
+    ym = re.search(r"\b(20\d{2}|19\d{2})\b\s*[-/.]\s*(\d{1,2})\b", raw)
+    if not ym:
+        return _extract_grad_year(raw)
+    y, m = ym.group(1), ym.group(2).zfill(2)
+    lbl = str(label or "")
+    for pat, tmpl in _GRAD_FORMATS:
+        if pat.search(lbl):
+            sep = "/" if re.search(r"(yyyy|mm)\s*/\s*(mm|yyyy)", lbl, re.I) else "-"
+            return tmpl.format(y=y, m=m).replace("-", sep)
+    return y
+
+
 def _get_sym(name: str, mod_name: str):
     if name in globals():
         return globals()[name]
@@ -352,6 +376,25 @@ async def check_submission_success(page) -> bool:
     return False
 
 
+# 這些同意書絕對不自動勾。README 的「不做的四件事」寫得很清楚：背景調查、
+# 體檢、信用與犯罪紀錄查核，以及「本人未使用 AI 工具」聲明，都是使用者本人
+# 要簽的，不是工具替他簽的。真實投遞打到假 ATS 時，背景調查那格被勾起來了。
+NEVER_CHECK = re.compile(
+    r"background\s*(check|screening|verification)|background\s*investigation|"
+    r"credit\s*(check|report)|criminal\s*(record|history|check)|"
+    r"police\s*(check|clearance)|conviction|vetting|"
+    r"drug\s*(test|screen)|medical\s*(exam|check|screening)|health\s*(screening|declaration)|"
+    r"reference\s*check|right\s*to\s*work\s*check|"
+    r"did\s*not\s*use\s*(any\s*)?ai|without\s*(the\s*)?(use\s*of\s*)?ai|no\s*ai\s*(tools?|assistance)|"
+    r"背景調查|背景调查|背景審查|體檢|健康檢查|犯罪紀錄|良民證|信用查核|徵信|未使用.{0,4}AI",
+    re.I,
+)
+
+
+def _needs_user_consent(label: str) -> bool:
+    return bool(NEVER_CHECK.search(str(label or "")))
+
+
 def match_fact_for_text_field(meta: str) -> tuple[str, str]:
     """依欄位標籤/屬性比對 applykit_profile 個人事實，回傳 (value, reason)。證件號永遠回傳 ASK_USER。"""
     m = meta.lower()
@@ -422,7 +465,8 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
         major = degree_val.split(",")[-1].strip() if "," in degree_val else degree_val
         return (major, "個人檔案(Major)") if major else ("", "")
     if any(k in m for k in ["graduat", "completion year", "expected end"]):
-        return (grad_year, "個人檔案(Graduation)") if grad_year else ("", "")
+        grad_val = _grad_for_label(meta, f.get("預計畢業", "")) or grad_year
+        return (grad_val, "個人檔案(Graduation)") if grad_val else ("", "")
     if any(k in m for k in ["gpa", "cgpa", "grade"]):
         return (gpa_val, "個人檔案(GPA)") if gpa_val else ("", "")
     if any(k in m for k in ["current salary", "current gross salary", "present salary", "last drawn", "current compensation", "current pay", "current remuneration", "目前薪資", "現職薪資", "目前待遇"]) or ("current" in m and any(k in m for k in ["salary", "allowance", "stipend", "compensation", "pay", "remuneration"])):
@@ -436,6 +480,10 @@ def match_fact_for_text_field(meta: str) -> tuple[str, str]:
             return f"{notice_days} days", "個人檔案(Notice Period)"
         return "", ""
     if any(k in m for k in ["available start", "earliest start", "availability"]):
+        # 「Earliest Start Date」是日期格，塞不進整段可實習期間的說明。
+        # 真實投遞打到假 ATS 時，那格收到了「2026-01-05 (Available ... 5 days/week)」。
+        if start_val and (re.search(r"\bdate\b|日期", m) or re.search(r"yyyy|dd/mm|mm/dd", m, re.I)):
+            return start_val, "個人檔案(Availability)"
         if start_val and end_val:
             return f"{start_val} (Available {start_val} to {end_val}, {ft_val}, {days_val} days/week)", "個人檔案(Availability)"
         if start_val:
@@ -1088,6 +1136,12 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             if not lbl_text:
                 lbl_text = (await cb.locator("xpath=..").inner_text()).strip()
             lbl_low = lbl_text.lower()
+            if _needs_user_consent(lbl_text):
+                job_info.setdefault("_ask_user_fields", []).append(
+                    f"同意書需本人確認（背景調查／體檢／AI 聲明）: {lbl_text[:60]}")
+                harness.audit_log.append({"field": lbl_text[:50], "type": "Checkbox",
+                                          "value": "SKIPPED", "reason": "同意書一律由使用者本人勾選"})
+                continue
             if any(k in lbl_low for k in ["agree", "consent", "privacy", "acknowledge", "terms", "certify", "confirm", "data protection"]):
                 await cb.check(force=True)
                 harness.audit_log.append({"field": lbl_text[:50], "type": "Checkbox", "value": "Checked", "reason": "條款/隱私聲明同意"})
@@ -1100,11 +1154,14 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
     # 針對包含 consent / mandatory / privacy 的自訂元件直接執行 JavaScript 點擊
     try:
         await page.evaluate("""() => {
+            // 跟 Python 端的 NEVER_CHECK 同一份名單：背景調查／體檢／AI 聲明一律不碰。
+            const NEVER = /background\\s*(check|screening|verification)|background\\s*investigation|credit\\s*(check|report)|criminal\\s*(record|history|check)|police\\s*(check|clearance)|conviction|vetting|drug\\s*(test|screen)|medical\\s*(exam|check|screening)|health\\s*(screening|declaration)|reference\\s*check|right\\s*to\\s*work\\s*check|did\\s*not\\s*use\\s*(any\\s*)?ai|without\\s*(the\\s*)?(use\\s*of\\s*)?ai|no\\s*ai\\s*(tools?|assistance)|背景調查|背景调查|背景審查|體檢|健康檢查|犯罪紀錄|良民證|信用查核|徵信|未使用.{0,4}AI/i;
             document.querySelectorAll("input[type='checkbox']").forEach(cb => {
                 if (!cb.checked) {
                     const parentText = cb.parentElement ? cb.parentElement.innerText : '';
                     const labelText = cb.id ? (document.querySelector(`label[for='${cb.id}']`)?.innerText || '') : '';
                     const allText = (parentText + ' ' + labelText).toLowerCase();
+                    if (NEVER.test(allText)) { return; }
                     if (/consent|terms|privacy|agree|acknowledge|policy|data protection/i.test(allText)) {
                         cb.checked = true;
                         cb.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1115,6 +1172,7 @@ async def fill_external_step(page, job_info: dict, harness: FormHarness, resolve
             });
             document.querySelectorAll("label, span, div, p").forEach(el => {
                 const txt = el.innerText || '';
+                if (NEVER.test(txt)) { return; }
                 if (/I have read the Terms|consent to the collection|Consent check is mandatory/i.test(txt)) {
                     const cb = el.querySelector("input[type='checkbox']") || el.closest("label")?.querySelector("input[type='checkbox']");
                     if (cb && !cb.checked) {

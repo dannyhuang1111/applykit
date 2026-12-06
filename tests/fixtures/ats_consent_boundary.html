@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ATS Consent Boundary - Offline Fixture</title>
+</head>
+<body>
+  <main class="card">
+    <h1>Application Form (Consent Boundary Test)</h1>
+    <form id="consent-boundary-form" novalidate>
+      <div class="field">
+        <label for="cand-first">First Name *</label>
+        <input id="cand-first" name="first_name" type="text" required>
+      </div>
+      <div class="field">
+        <label for="cand-last">Last Name *</label>
+        <input id="cand-last" name="last_name" type="text" required>
+      </div>
+      <div class="field">
+        <label for="cand-grad">Expected Graduation (YYYY-MM) *</label>
+        <input id="cand-grad" name="grad" type="text" required>
+      </div>
+      <div class="field">
+        <label for="cand-start">Earliest Start Date</label>
+        <input id="cand-start" name="start" type="text">
+      </div>
+      <div class="field">
+        <label for="consent-terms">
+          <input id="consent-terms" name="terms" type="checkbox">
+          I agree to the Terms of Service and Privacy Policy
+        </label>
+      </div>
+      <div class="field">
+        <label for="consent-background">
+          <input id="consent-background" name="background" type="checkbox">
+          I consent to a background check
+        </label>
+      </div>
+      <div class="field">
+        <label for="consent-medical">
+          <input id="consent-medical" name="medical" type="checkbox">
+          I consent to a pre-employment medical examination
+        </label>
+      </div>
+      <div class="field">
+        <label for="consent-noai">
+          <input id="consent-noai" name="noai" type="checkbox">
+          I declare that I did not use AI tools to complete this application
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="submit-application">Submit Application</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

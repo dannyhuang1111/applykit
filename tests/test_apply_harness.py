@@ -881,3 +881,98 @@ def test_regression_workday_formlabel_opaque_id_and_sponsorship_autocorrect(tmp_
 
     asyncio.run(_run())
 
+
+
+# ---------------------------------------------------------------------------
+# 7. 同意書邊界與日期格式回歸（2026-12-06 真實送出路徑打本機假 ATS 時抓到）
+# ---------------------------------------------------------------------------
+
+
+def test_never_check_consent_patterns_cover_background_medical_and_ai_declarations():
+    import external_apply_agent
+
+    importlib.reload(external_apply_agent)
+    must_stop = [
+        "I consent to a background check",
+        "I agree to a background screening and credit check",
+        "I consent to a pre-employment medical examination",
+        "I authorise a criminal record check",
+        "I declare that I did not use AI tools to complete this application",
+        "我同意接受背景調查",
+        "本人聲明未使用 AI 工具完成本次申請",
+    ]
+    may_tick = [
+        "I agree to the Terms of Service and Privacy Policy",
+        "I consent to the collection of my personal data",
+        "I acknowledge the data protection notice",
+        "Keep me informed about future opportunities",
+    ]
+    for label in must_stop:
+        assert external_apply_agent._needs_user_consent(label), label
+    for label in may_tick:
+        assert not external_apply_agent._needs_user_consent(label), label
+
+
+def test_graduation_value_follows_the_label_format_hint(tmp_path, monkeypatch):
+    _write_temp_profile(tmp_path, monkeypatch)
+
+    import external_apply_agent
+
+    importlib.reload(external_apply_agent)
+    # profile 的 expected_graduation 是 2027-06
+    assert external_apply_agent.match_fact_for_text_field("Expected Graduation (YYYY-MM) *")[0] == "2027-06"
+    assert external_apply_agent.match_fact_for_text_field("Expected graduation (MM/YYYY)")[0] == "06/2027"
+    assert external_apply_agent.match_fact_for_text_field("Graduation Year")[0] == "2027"
+    # 日期格只收日期，不收整段可實習期間的說明
+    assert external_apply_agent.match_fact_for_text_field("Earliest Start Date")[0] == "2027-01-11"
+    assert "Available" in external_apply_agent.match_fact_for_text_field("Availability")[0]
+
+
+def test_background_check_consent_is_never_ticked_and_halts_submission(tmp_path, monkeypatch):
+    """背景調查／體檢／「未使用 AI」同意書必須停下交給使用者，純條款同意則照舊勾選。"""
+    _write_temp_profile(tmp_path, monkeypatch, providers=["rules_only"])
+
+    import external_apply_agent
+
+    importlib.reload(external_apply_agent)
+
+    async def _run():
+        async with async_playwright() as pw:
+            browser, _, page = await _new_offline_page(pw)
+            try:
+                fixture_url = (FIXTURES_DIR / "ats_consent_boundary.html").resolve().as_uri()
+                await page.goto(fixture_url)
+                job_info = {
+                    "jobId": "consent-guard",
+                    "company": "Example Analytics",
+                    "title": "Data Analyst Intern",
+                    "url": fixture_url,
+                    "applyType": "external",
+                }
+                harness = form_harness.FormHarness(page, job_info, dry_run=True)
+                await external_apply_agent.fill_external_step(
+                    page,
+                    job_info,
+                    harness,
+                    shared_apply_core.resolve_option,
+                    lambda q, ji=None: "Offline rules answer.",
+                )
+
+                assert await page.locator("#consent-background").is_checked() is False
+                assert await page.locator("#consent-medical").is_checked() is False
+                assert await page.locator("#consent-noai").is_checked() is False
+                assert await page.locator("#consent-terms").is_checked() is True
+
+                flagged = job_info.get("_ask_user_fields") or []
+                joined = " ".join(flagged)
+                assert "background check" in joined
+                assert "medical" in joined
+                assert "did not use AI" in joined
+
+                # 日期格式也要照標籤走
+                assert await page.locator("#cand-grad").input_value() == "2027-06"
+                assert await page.locator("#cand-start").input_value() == "2027-01-11"
+            finally:
+                await browser.close()
+
+    asyncio.run(_run())
