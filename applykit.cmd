@@ -37,6 +37,7 @@ if "%CMD%"=="scan"   goto :cmd_scan
 if "%CMD%"=="track"  goto :cmd_track
 if "%CMD%"=="mail"   goto :cmd_mail
 if "%CMD%"=="ui"     goto :cmd_ui
+if "%CMD%"=="schedule" goto :cmd_schedule
 if "%CMD%"=="python" goto :cmd_python
 if "%CMD%"=="help"   goto :cmd_help
 if "%CMD%"=="-h"     goto :cmd_help
@@ -69,6 +70,10 @@ exit /b %ERRORLEVEL%
 "%VPY%" "%DIR%\ui.py"%ARGS%
 exit /b %ERRORLEVEL%
 
+:cmd_schedule
+"%VPY%" "%DIR%\scheduler.py"%ARGS%
+exit /b %ERRORLEVEL%
+
 :cmd_python
 "%VPY%"%ARGS%
 exit /b %ERRORLEVEL%
@@ -83,5 +88,9 @@ echo   scan                巡查後投遞
 echo   track ^<子命令^>      查看或修改投遞狀態
 echo   mail                讀信更新投遞階段
 echo   ui                  開本機網頁介面（不會送出申請）
+echo   schedule add --at HH:MM  設定每日排程（預設 --dry-run，不送出）
+echo   schedule list            列出目前設定的排程
+echo   schedule remove          移除排程
+echo   schedule status          查看後端、模式、下次與上次執行結果
 echo   python ^<檔案^>       用 applykit 的環境執行任意腳本
 exit /b 0

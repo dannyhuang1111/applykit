@@ -1,0 +1,12 @@
+# Windows 的批次檔與 PowerShell 腳本必須是 CRLF。
+# 沒有這行的話，core.autocrlf=input 的機器會在 commit 時把 CRLF 正規化掉，
+# blob 變成 LF，之後任何人簽出都拿到 LF 的 .cmd——cmd.exe 處理 LF 的 goto
+# 標籤會出問題。這不能靠每台機器自己設 autocrlf，要由 repo 決定。
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 其餘一律 LF
+*.sh   text eol=lf
+*.py   text eol=lf
+*.yaml text eol=lf
+*.md   text eol=lf

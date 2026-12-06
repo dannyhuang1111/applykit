@@ -94,6 +94,7 @@ def test_applykit_cmd_matches_install_sh_subcommands():
         "track": "tracker.py",
         "mail": "local_mail_tracker.py",
         "ui": "ui.py",
+        "schedule": "scheduler.py",
         "python": None,
     }
     assert cmd_targets == sh_cmds
