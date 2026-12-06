@@ -311,5 +311,10 @@ ollama pull qwen3:8b     # 約 5GB
 - 其他無法自動偵測或未支援的作業系統環境，排程仍需依 `./applykit schedule` 輸出的指令手動設定（macOS launchd、Windows 工作排程器與 Linux systemd／crontab 已支援）
 - 網頁介面只涵蓋設定、審核與追蹤，排程與投遞仍然在終端機
 - Windows 原生 PowerShell 安裝器（`install.ps1` 與 `applykit.cmd`）已加上，但尚未在 Windows 實機驗證
-- 答題規則的地區包目前只有 `regions/sg.yaml`，其他地區退回 `_default.yaml`，
-  地區專屬題目會回 `ASK_USER` 讓你自己答
+- 地區包目前有新加坡、台灣、美國、英國、歐盟五個（`regions/*.yaml`），
+  其他地區退回 `_default.yaml`，地區專屬題目回 `ASK_USER` 讓你自己答。
+  五個包裡拿不準的題目也一律是 `ASK_USER`——工作許可題答錯等於在申請表上說假話，
+  寧可少答一題
+- **全自動送出路徑沒有真實執行過。** 現在有離線證據（Playwright 對四份本機假表單）
+  說它在證件號邊界、姓名、工作許可題上行為正確，但真實 ATS 的 DOM 千奇百怪，
+  這不等於實戰驗證。第一次拿掉 `--dry-run` 時請自己在旁邊看著
