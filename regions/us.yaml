@@ -1,0 +1,305 @@
+code: "us"
+name: "United States"
+is_default: false
+
+# 僅在 profile 未填電話國碼時才使用地區預設
+default_phone_code: "+1"
+phone_country_keywords:
+  - "united states"
+  - "united states of america"
+  - "usa"
+  - "u.s."
+  - "+1"
+  - "+ 1"
+
+date_format: "MM/DD/YYYY"
+address_format:
+  fields:
+    - "street"
+    - "apt_suite"
+    - "city"
+    - "state"
+    - "zip_code"
+  postal_code_pattern: "^\\d{5}(?:-\\d{4})?$"
+  notes: "US ATS forms typically expect MM/DD/YYYY dates and Street, Apt/Suite, City, State, ZIP Code."
+
+work_authorization:
+  pass_types:
+    - id: "f1_opt"
+      label: "F-1 OPT / CPT"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      profile_patterns:
+        - "\\bf-?1\\s*(?:opt|cpt|student)?\\b"
+        - "\\bopt\\b"
+        - "\\bcpt\\b"
+        - "stem\\s*opt"
+      option_patterns:
+        - "\\bf-?1\\s*(?:opt|cpt)\\b"
+        - "\\bf-?1\\b"
+        - "\\bopt\\s*/\\s*cpt\\b"
+        - "\\bopt\\b"
+        - "\\bcpt\\b"
+        - "student\\s*visa"
+
+    - id: "h1b"
+      label: "H-1B"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      profile_patterns:
+        - "\\bh-?1b\\b"
+      option_patterns:
+        - "\\bh-?1b\\b"
+
+    - id: "tn"
+      label: "TN Visa"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      profile_patterns:
+        - "\\btn\\s*(?:visa|status)?\\b"
+      option_patterns:
+        - "\\btn\\s*(?:visa|status)\\b"
+        - "^\\W*tn\\b"
+
+    - id: "l1"
+      label: "L-1"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      profile_patterns:
+        - "\\bl-?1[ab]?\\b"
+      option_patterns:
+        - "\\bl-?1[ab]?\\b"
+
+    - id: "o1"
+      label: "O-1"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      profile_patterns:
+        - "\\bo-?1[ab]?\\b"
+      option_patterns:
+        - "\\bo-?1[ab]?\\b"
+
+    - id: "ead"
+      label: "EAD (Employment Authorization Document)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_us: true
+      negated_patterns:
+        - "\\bf-?1\\b"
+        - "\\bopt\\b"
+        - "\\bcpt\\b"
+      profile_patterns:
+        - "\\bead\\b"
+        - "employment\\s+authorization\\s+document"
+      option_patterns:
+        - "\\bead\\b"
+        - "employment\\s+authorization\\s+document"
+
+    - id: "citizen"
+      label: "US Citizen"
+      is_citizen: true
+      is_pr: false
+      is_citizen_or_pr: true
+      authorized_in_us: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:u\\.?s\\.?\\s+|united\\s+states\\s+)?citizen\\b"
+        - "\\bnon[- ]?resident\\b"
+      profile_patterns:
+        - "\\bu\\.?s\\.?\\s*citizen\\b"
+        - "\\bunited\\s+states\\s*citizen\\b"
+        - "\\bcitizen\\b"
+      option_patterns:
+        - "\\bu\\.?s\\.?\\s*citizen\\b"
+        - "\\bunited\\s+states\\s*citizen\\b"
+        - "^\\W*citizen\\b"
+
+    - id: "pr"
+      label: "Permanent Resident / Green Card"
+      is_citizen: false
+      is_pr: true
+      is_citizen_or_pr: true
+      authorized_in_us: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:u\\.?s\\.?\\s+)?(?:pr|permanent\\s+resident|green\\s+card)\\b"
+        - "citizen\\s*/\\s*(?:pr|permanent\\s+resident|green\\s+card)\\b"
+      profile_patterns:
+        - "permanent\\s+resident"
+        - "green\\s*card"
+        - "lawful\\s+permanent\\s+resident"
+        - "\\blpr\\b"
+        - "\\bpr\\b"
+      option_patterns:
+        - "permanent\\s+resident"
+        - "green\\s*card"
+        - "lawful\\s+permanent\\s+resident"
+        - "\\blpr\\b"
+        - "^\\W*pr\\b"
+
+  non_citizen_fallback_patterns:
+    - "visa\\s*(?:holder|status)"
+    - "work\\s*visa"
+    - "non[- ]?(?:citizen|resident|immigrant)"
+    - "^\\W*others?\\b"
+    - "\\bother\\b"
+
+salary:
+  currency: "USD"
+  currency_symbols:
+    - "usd"
+    - "us$"
+    - "$"
+    - "dollars"
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "hourly rate"
+    - "hourly wage"
+    - "wage"
+    - "月薪"
+    - "薪資"
+    - "津貼"
+    - "待遇"
+  common_brackets:
+    - "< 3000"
+    - "3000 - 5000"
+    - "5000 - 8000"
+    - "8000+"
+
+education:
+  school_aliases:
+    mit:
+      - "massachusetts institute of technology"
+      - "mit"
+    stanford:
+      - "stanford university"
+      - "stanford"
+    ucb:
+      - "university of california, berkeley"
+      - "uc berkeley"
+      - "berkeley"
+      - "ucb"
+    cmu:
+      - "carnegie mellon university"
+      - "cmu"
+    ucla:
+      - "university of california, los angeles"
+      - "ucla"
+    harvard:
+      - "harvard university"
+      - "harvard"
+    caltech:
+      - "california institute of technology"
+      - "caltech"
+    columbia:
+      - "columbia university"
+      - "columbia"
+    cornell:
+      - "cornell university"
+      - "cornell"
+    princeton:
+      - "princeton university"
+      - "princeton"
+    yale:
+      - "yale university"
+      - "yale"
+    upenn:
+      - "university of pennsylvania"
+      - "upenn"
+      - "penn"
+    umich:
+      - "university of michigan"
+      - "umich"
+    gatech:
+      - "georgia institute of technology"
+      - "georgia tech"
+      - "gatech"
+    uiuc:
+      - "university of illinois urbana-champaign"
+      - "uiuc"
+    nyu:
+      - "new york university"
+      - "nyu"
+    uw:
+      - "university of washington"
+      - "uw"
+    ut_austin:
+      - "university of texas at austin"
+      - "ut austin"
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "associate"
+      - "associate degree"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+      - "bs"
+      - "ba"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+      - "ms"
+      - "ma"
+      - "mba"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
+
+# 不應自動猜測的美國常見表單題目（EEO 自願揭露、SSN/ITIN、安全審查/ITAR、背景調查）
+region_specific_patterns:
+  us_eeo:
+    question_patterns:
+      - "\\beeo\\b"
+      - "equal\\s+employment\\s+opportunity"
+      - "voluntary\\s+self[- ]?identification"
+      - "race\\s*/\\s*ethnicity"
+      - "\\brace\\b.*\\bethnicity\\b"
+      - "hispanic\\s+or\\s+latino"
+      - "protected\\s+veteran"
+      - "veteran\\s+status"
+      - "disability\\s+status"
+    option_patterns:
+      - "hispanic\\s+or\\s+latino"
+      - "protected\\s+veteran"
+  us_ssn_itin:
+    question_patterns:
+      - "\\bssn\\b"
+      - "social\\s+security\\s*(?:number|no\\.?|#)?"
+      - "\\bitin\\b"
+    option_patterns:
+      - "\\bssn\\b"
+      - "\\bitin\\b"
+  us_clearance_itar:
+    question_patterns:
+      - "security\\s+clearance"
+      - "\\bitar\\b"
+      - "export\\s+control"
+      - "\\bu\\.?s\\.?\\s*person\\b"
+    option_patterns:
+      - "security\\s+clearance"
+      - "\\bitar\\b"
+  us_background_drug:
+    question_patterns:
+      - "background\\s+check"
+      - "drug\\s+(?:test|screen)"
+    option_patterns: []

@@ -1,0 +1,280 @@
+code: "uk"
+name: "United Kingdom"
+is_default: false
+
+# 僅在 profile 未填電話國碼時才使用地區預設
+default_phone_code: "+44"
+phone_country_keywords:
+  - "united kingdom"
+  - "great britain"
+  - "uk"
+  - "u.k."
+  - "+44"
+  - "+ 44"
+
+date_format: "DD/MM/YYYY"
+address_format:
+  fields:
+    - "address_line_1"
+    - "address_line_2"
+    - "town_city"
+    - "county"
+    - "postcode"
+  postal_code_pattern: "^[A-Z]{1,2}\\d[A-Z\\d]?\\s*\\d[A-Z]{2}$"
+  notes: "UK ATS forms typically use DD/MM/YYYY dates and Address Line 1/2, Town/City, County, Postcode."
+
+work_authorization:
+  pass_types:
+    - id: "pre_settled_status"
+      label: "Pre-settled Status"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_uk: true
+      profile_patterns:
+        - "pre[- ]?settled(?:\\s+status)?"
+      option_patterns:
+        - "pre[- ]?settled(?:\\s+status)?"
+
+    - id: "skilled_worker"
+      label: "Skilled Worker Visa"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_uk: true
+      profile_patterns:
+        - "skilled\\s+worker(?:\\s+visa)?"
+        - "\\btier\\s*2\\b"
+      option_patterns:
+        - "skilled\\s+worker(?:\\s+visa)?"
+        - "\\btier\\s*2\\b"
+
+    - id: "graduate_visa"
+      label: "Graduate Visa"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_uk: true
+      profile_patterns:
+        - "graduate\\s*(?:visa|route)"
+        - "\\bpsw\\b"
+      option_patterns:
+        - "graduate\\s*(?:visa|route)"
+        - "\\bpsw\\b"
+
+    - id: "student_visa"
+      label: "Student Visa"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_uk: true
+      profile_patterns:
+        - "\\bstudent\\s*(?:visa|route)\\b"
+        - "\\btier\\s*4\\b"
+      option_patterns:
+        - "\\bstudent\\s*(?:visa|route)\\b"
+        - "\\btier\\s*4\\b"
+
+    - id: "youth_mobility"
+      label: "Youth Mobility Scheme"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      authorized_in_uk: true
+      profile_patterns:
+        - "youth\\s+mobility(?:\\s+scheme|\\s+visa)?"
+        - "\\btier\\s*5\\b"
+        - "\\byms\\b"
+      option_patterns:
+        - "youth\\s+mobility(?:\\s+scheme|\\s+visa)?"
+        - "\\btier\\s*5\\b"
+        - "\\byms\\b"
+
+    - id: "citizen"
+      label: "British Citizen"
+      is_citizen: true
+      is_pr: false
+      is_citizen_or_pr: true
+      authorized_in_uk: true
+      negated_patterns:
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:british|uk|u\\.k\\.)?\\s*citizen\\b"
+      profile_patterns:
+        - "\\bbritish\\s*citizen\\b"
+        - "\\buk\\s*citizen\\b"
+        - "\\bu\\.k\\.\\s*citizen\\b"
+        - "\\bcitizen\\b"
+      option_patterns:
+        - "\\bbritish\\s*citizen\\b"
+        - "\\buk\\s*citizen\\b"
+        - "\\bu\\.k\\.\\s*citizen\\b"
+        - "^\\W*citizen\\b"
+
+    - id: "pr"
+      label: "Indefinite Leave to Remain (ILR) / Settled Status"
+      is_citizen: false
+      is_pr: true
+      is_citizen_or_pr: true
+      authorized_in_uk: true
+      negated_patterns:
+        - "pre[- ]?settled"
+        - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:uk\\s+)?(?:pr|permanent\\s+resident|ilr|settled)\\b"
+        - "citizen\\s*/\\s*(?:pr|ilr|settled)\\b"
+      profile_patterns:
+        - "indefinite\\s+leave\\s+to\\s+remain"
+        - "\\bilr\\b"
+        - "\\bsettled\\s*status\\b"
+        - "permanent\\s+resident"
+        - "\\buk\\s*pr\\b"
+        - "\\bpr\\b"
+      option_patterns:
+        - "indefinite\\s+leave\\s+to\\s+remain"
+        - "\\bilr\\b"
+        - "\\bsettled\\s*status\\b"
+        - "permanent\\s+resident"
+        - "\\buk\\s*pr\\b"
+        - "^\\W*pr\\b"
+
+  non_citizen_fallback_patterns:
+    - "work\\s*visa"
+    - "visa\\s*(?:holder|status)"
+    - "limited\\s+leave"
+    - "non[- ]?(?:citizen|resident)"
+    - "^\\W*others?\\b"
+    - "\\bother\\b"
+
+salary:
+  currency: "GBP"
+  currency_symbols:
+    - "gbp"
+    - "£"
+    - "pounds"
+  keywords:
+    - "salary"
+    - "allowance"
+    - "stipend"
+    - "compensation"
+    - "remuneration"
+    - "pay"
+    - "hourly rate"
+    - "wage"
+    - "月薪"
+    - "薪資"
+    - "津貼"
+    - "待遇"
+  common_brackets:
+    - "< 2000"
+    - "2000 - 3000"
+    - "3000 - 4500"
+    - "4500+"
+
+education:
+  school_aliases:
+    oxford:
+      - "university of oxford"
+      - "oxford university"
+      - "oxford"
+    cambridge:
+      - "university of cambridge"
+      - "cambridge university"
+      - "cambridge"
+    imperial:
+      - "imperial college london"
+      - "imperial college"
+      - "imperial"
+      - "icl"
+    ucl:
+      - "university college london"
+      - "ucl"
+    lse:
+      - "london school of economics"
+      - "london school of economics and political science"
+      - "lse"
+    edinburgh:
+      - "university of edinburgh"
+      - "edinburgh"
+    manchester:
+      - "university of manchester"
+      - "manchester"
+    kcl:
+      - "king's college london"
+      - "kings college london"
+      - "kcl"
+    warwick:
+      - "university of warwick"
+      - "warwick"
+    bristol:
+      - "university of bristol"
+      - "bristol"
+    glasgow:
+      - "university of glasgow"
+      - "glasgow"
+    durham:
+      - "durham university"
+      - "durham"
+    birmingham:
+      - "university of birmingham"
+      - "birmingham"
+    leeds:
+      - "university of leeds"
+      - "leeds"
+  level_aliases:
+    diploma:
+      - "diploma"
+      - "associate"
+      - "gcse"
+      - "a-level"
+      - "a-levels"
+      - "btec"
+      - "hnd"
+      - "hnc"
+    undergraduate:
+      - "undergraduate"
+      - "undergrad"
+      - "bachelor"
+      - "bsc"
+      - "ba"
+      - "beng"
+      - "llb"
+    postgraduate:
+      - "postgraduate"
+      - "post-graduate"
+      - "post graduate"
+      - "master"
+      - "meng"
+      - "msc"
+      - "ma"
+    phd:
+      - "phd"
+      - "ph.d"
+      - "doctorate"
+      - "doctoral"
+      - "dphil"
+
+# 不應自動猜測的英國常見表單題目（Right-to-Work Share Code、NI 號碼、DBS 審查、多元背景調查）
+region_specific_patterns:
+  uk_share_code:
+    question_patterns:
+      - "share\\s*code"
+      - "right\\s*to\\s*work.*share"
+    option_patterns:
+      - "share\\s*code"
+  uk_ni_number:
+    question_patterns:
+      - "national\\s+insurance"
+      - "\\bni\\s*(?:number|no\\.?|#)\\b"
+      - "\\bnino\\b"
+    option_patterns:
+      - "\\bnino\\b"
+  uk_dbs_check:
+    question_patterns:
+      - "\\bdbs\\s*(?:check|certificate|clearance)\\b"
+      - "disclosure\\s+and\\s+barring"
+    option_patterns:
+      - "\\bdbs\\b"
+  uk_diversity_monitoring:
+    question_patterns:
+      - "diversity\\s+monitoring"
+      - "sexual\\s+orientation"
+      - "religion\\s+or\\s+belief"
+      - "ethnic\\s+group"
+    option_patterns: []
