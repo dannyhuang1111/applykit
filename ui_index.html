@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>applykit</title>
+<style>
+  :root{
+    --bg:#faf9f7; --surface:#fff; --line:#e4e1dc; --ink:#1c1b19;
+    --ink2:#5c5852; --ink3:#8a847c; --accent:#2f6f4f; --warn:#8a6d1f;
+    --bad:#a33a2a; --chip:#f1efeb;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{ --bg:#1a1917; --surface:#232220; --line:#35332f; --ink:#f0eee9;
+      --ink2:#b4afa7; --ink3:#857f76; --accent:#6ba883; --warn:#d2ab51;
+      --bad:#e0796a; --chip:#2c2a27; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif}
+  header{border-bottom:1px solid var(--line);background:var(--surface);
+    position:sticky;top:0;z-index:5}
+  .hwrap{max-width:860px;margin:0 auto;padding:14px 20px;display:flex;
+    align-items:baseline;gap:16px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.01em}
+  nav{display:flex;gap:4px;margin-left:auto}
+  nav button{font:inherit;font-size:14px;border:1px solid transparent;
+    background:none;color:var(--ink2);padding:5px 11px;border-radius:7px;cursor:pointer}
+  nav button:hover{background:var(--chip);color:var(--ink)}
+  nav button[aria-current=page]{background:var(--chip);color:var(--ink);
+    border-color:var(--line);font-weight:600}
+  main{max-width:860px;margin:0 auto;padding:26px 20px 70px}
+  h2{font-size:19px;margin:0 0 6px;font-weight:650}
+  .lede{color:var(--ink2);margin:0 0 22px;max-width:60ch}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:11px;
+    padding:18px 20px;margin-bottom:14px}
+  .card h3{margin:0 0 3px;font-size:15px;font-weight:650}
+  .row{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+  label{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
+  input,select,textarea{font:inherit;width:100%;padding:8px 10px;border-radius:7px;
+    border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .field{margin-bottom:14px}
+  .field.bad input,.field.bad select{border-color:var(--bad)}
+  .hint{font-size:12.5px;color:var(--ink3);margin-top:4px}
+  .err{font-size:12.5px;color:var(--bad);margin-top:4px;font-weight:550}
+  .req{color:var(--bad);margin-left:3px}
+  button.go{font:inherit;font-weight:600;background:var(--accent);color:#fff;
+    border:none;padding:9px 18px;border-radius:8px;cursor:pointer}
+  button.go:disabled{opacity:.5;cursor:default}
+  button.sec{font:inherit;background:var(--chip);color:var(--ink);
+    border:1px solid var(--line);padding:8px 15px;border-radius:8px;cursor:pointer}
+  pre{background:var(--chip);padding:14px;border-radius:8px;overflow:auto;
+    font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+  .chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;
+    background:var(--chip);color:var(--ink2);border:1px solid var(--line)}
+  .chip.ext{color:var(--accent);border-color:var(--accent)}
+  .job{border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    margin-bottom:10px;background:var(--surface)}
+  .job h4{margin:0 0 2px;font-size:15px;font-weight:650}
+  .job .co{color:var(--ink2);font-size:13.5px;margin-bottom:9px}
+  .job dl{margin:0;font-size:13.5px}
+  .job dt{color:var(--ink3);font-size:12px;margin-top:8px}
+  .job dd{margin:1px 0 0}
+  .note{border-left:3px solid var(--warn);padding:11px 15px;background:var(--chip);
+    border-radius:0 8px 8px 0;font-size:13.5px;color:var(--ink2);margin-bottom:18px}
+  .note b{color:var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;font-weight:600;color:var(--ink3);font-size:12px;
+    padding:0 10px 7px 0;border-bottom:1px solid var(--line)}
+  td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  .muted{color:var(--ink3)}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);
+    border-top-color:var(--accent);border-radius:50%;animation:s .8s linear infinite;
+    vertical-align:-2px;margin-right:7px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .stageblk{margin-bottom:22px}
+  .stageblk h3{display:flex;align-items:baseline;gap:9px}
+</style>
+</head>
+<body>
+<header><div class="hwrap">
+  <h1>applykit</h1>
+  <nav>
+    <button data-tab="review" aria-current="page">審核</button>
+    <button data-tab="setup">設定</button>
+    <button data-tab="track">追蹤</button>
+  </nav>
+</div></header>
+<main>
+  <section id="review"></section>
+  <section id="setup" hidden></section>
+  <section id="track" hidden></section>
+</main>
+<script>
+const TOKEN = "__TOKEN__"; // pii-gate: allow 啟動時由伺服器替換成當次 token
+const $ = (s,r=document)=>r.querySelector(s);
+const el = (t,a={},...kids)=>{
+  const n=document.createElement(t);
+  for(const [k,v] of Object.entries(a)){
+    if(k==="class") n.className=v;
+    else if(k==="html") n.innerHTML=v;
+    else if(k.startsWith("on")) n.addEventListener(k.slice(2),v);
+    else if(v!==null&&v!==false) n.setAttribute(k,v);
+  }
+  for(const c of kids.flat()) if(c!=null) n.append(c.nodeType?c:document.createTextNode(c));
+  return n;
+};
+async function api(path,opts={}){
+  const sep = path.includes("?") ? "&" : "?";
+  const r = await fetch(path+sep+"token="+encodeURIComponent(TOKEN),{
+    ...opts, headers:{"Content-Type":"application/json","X-Applykit-Token":TOKEN,...(opts.headers||{})}});
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return r.json();
+}
+function loading(msg){ return el("p",{class:"muted"},el("span",{class:"spin"}),msg); }
+
+/* ---------- 審核 ---------- */
+async function renderReview(){
+  const box = $("#review"); box.replaceChildren(
+    el("h2",{},"審核它會投什麼"),
+    el("p",{class:"lede"},"這一頁跑的是 dry-run：只巡查、評分、列出它打算投哪些職缺，不送出任何申請。"),
+    el("div",{class:"note"},el("b",{},"先在這裡看幾天。"),
+      " README 建議確認它挑的職缺你認得之後，再到終端機拿掉 --dry-run 開始實際投遞。這個介面沒有送出鈕——那個判斷期被繞過的代價是替你送出錯的申請。"),
+    el("div",{class:"row"},
+      el("div",{},el("label",{for:"lim"},"這次看幾筆"),
+        el("input",{id:"lim",type:"number",min:"1",max:"50",value:"5",style:"width:90px"})),
+      el("div",{style:"align-self:flex-end"},
+        el("button",{class:"go",id:"runbtn",onclick:runDry},"跑一次 dry-run"))),
+    el("div",{id:"dryout",style:"margin-top:20px"})
+  );
+}
+async function runDry(){
+  const out=$("#dryout"), btn=$("#runbtn");
+  btn.disabled=true;
+  out.replaceChildren(loading("正在巡查並評分，第一次可能要一兩分鐘…"));
+  try{
+    const d = await api("/api/dryrun?limit="+encodeURIComponent($("#lim").value||5));
+    if(!d.ok){
+      out.replaceChildren(el("div",{class:"card"},
+        el("h3",{},"跑不起來"), el("p",{class:"muted"},d.error||""),
+        d.log?el("pre",{},d.log):null));
+      return;
+    }
+    const kids=[];
+    kids.push(el("p",{class:"muted"},
+      `關鍵字 ${d.cfg.keywords.length} 組 ｜ 地區 ${d.cfg.locations.join("、")||"未設"} ｜ `+
+      `評分門檻 ${d.cfg.minFit} ｜ 通道順序 ${d.dispatchOrder.join(" → ")}`));
+    if(!d.jobs.length){
+      kids.push(el("div",{class:"card"},el("h3",{},"這次一筆都沒挑到"),
+        el("p",{class:"muted"},"可能是關鍵字太窄、評分門檻太高，或今天沒有新職缺。設定頁可以調。")));
+    }
+    for(const j of d.jobs){
+      kids.push(el("div",{class:"job"},
+        el("h4",{},j.title||"（無職稱）"),
+        el("div",{class:"co"},(j.company||"（無公司名）")+" ",
+          el("span",{class:"chip "+(j.channel==="external"?"ext":"")},
+            j.channel==="external"?"公司自家 ATS":"LinkedIn 一鍵"),
+          " ", el("span",{class:"chip"},"評分 "+(j.fit??"-"))),
+        el("dl",{},
+          j.reason?[el("dt",{},"為什麼挑它"),el("dd",{},j.reason)]:[],
+          j.gaps?[el("dt",{},"落差（它自己標的）"),el("dd",{},j.gaps)]:[],
+          j.url?[el("dt",{},"職缺連結"),
+            el("dd",{},el("a",{href:j.url,target:"_blank",rel:"noopener"},j.url))]:[])));
+    }
+    kids.push(el("details",{style:"margin-top:14px"},
+      el("summary",{class:"muted",style:"cursor:pointer;font-size:13px"},"完整執行紀錄"),
+      el("pre",{style:"margin-top:10px"},d.log||"")));
+    out.replaceChildren(...kids);
+  }catch(e){
+    out.replaceChildren(el("p",{class:"err"},"出錯了："+e.message));
+  }finally{ btn.disabled=false; }
+}
+
+/* ---------- 設定 ---------- */
+async function renderSetup(){
+  const box=$("#setup");
+  box.replaceChildren(el("h2",{},"你的個人檔案"), loading("讀取中…"));
+  const d = await api("/api/schema");
+  const kids=[el("h2",{},"你的個人檔案"),
+    el("p",{class:"lede"},"存在這台電腦的 "+d.profilePath+"，權限 600，只有你讀得到。"+
+      (d.exists?"":"（還沒建立，填完按儲存就會建。）")),
+    el("div",{class:"note"},el("b",{},"這裡沒有證件號碼欄位。"),
+      " NRIC、FIN、護照號一律不存、不填。遇到要求證件號的表單，工具會把其他欄位填完、停在那一頁讓你本人輸入。")];
+  const form=el("div",{});
+  for(const sec of d.sections){
+    const c=el("div",{class:"card"});
+    c.append(el("h3",{},sec.title));
+    if(sec.note) c.append(el("p",{class:"hint",style:"margin:0 0 14px"},sec.note));
+    else c.append(el("div",{style:"height:10px"}));
+    for(const f of sec.fields){
+      const id="f_"+f.path.replace(/\./g,"_");
+      let input;
+      if(f.kind==="bool"){
+        input=el("select",{id,"data-path":f.path},
+          el("option",{value:""},"請選擇"),
+          el("option",{value:"yes",...(f.value==="yes"?{selected:true}:{})},"是"),
+          el("option",{value:"no",...(f.value==="no"?{selected:true}:{})},"不是"));
+      }else if(f.choices.length){
+        input=el("select",{id,"data-path":f.path},
+          ...f.choices.map(o=>el("option",{value:o,...(f.value===o?{selected:true}:{})},o)));
+      }else{
+        input=el("input",{id,type:"text","data-path":f.path,value:f.value||""});
+      }
+      c.append(el("div",{class:"field",id:"w_"+id},
+        el("label",{for:id},f.label,f.required?el("span",{class:"req"},"必填"):null),
+        input, f.hint?el("div",{class:"hint"},f.hint):null));
+    }
+    form.append(c);
+  }
+  kids.push(form);
+  kids.push(el("div",{class:"row",style:"margin:4px 0 24px"},
+    el("button",{class:"go",id:"savebtn",onclick:saveProfile},"儲存"),
+    el("span",{id:"savemsg",class:"muted"})));
+  kids.push(el("div",{class:"card"},el("h3",{},"環境檢查"),
+    el("p",{class:"hint",style:"margin:0 0 12px"},"每一項失敗都會說缺什麼、怎麼補。"),
+    el("button",{class:"sec",onclick:runDoctor},"跑一次檢查"),
+    el("div",{id:"docout",style:"margin-top:14px"})));
+  box.replaceChildren(...kids);
+}
+async function saveProfile(){
+  const btn=$("#savebtn"), msg=$("#savemsg");
+  btn.disabled=true; msg.textContent="儲存中…";
+  document.querySelectorAll("#setup .field").forEach(w=>{
+    w.classList.remove("bad"); const e=w.querySelector(".err"); if(e) e.remove();});
+  const values={};
+  document.querySelectorAll("#setup [data-path]").forEach(i=>{values[i.dataset.path]=i.value;});
+  try{
+    const d=await api("/api/save",{method:"POST",body:JSON.stringify({values})});
+    if(d.ok){ msg.textContent="已寫入 "+d.profilePath; }
+    else{
+      msg.textContent="沒有儲存，表單裡有需要修正的欄位。";
+      for(const [path,err] of Object.entries(d.errors||{})){
+        const w=$("#w_f_"+path.replace(/\./g,"_"));
+        if(w){ w.classList.add("bad"); w.append(el("div",{class:"err"},err)); }
+        else msg.textContent="沒有儲存："+err;
+      }
+      const first=$("#setup .field.bad");
+      if(first) first.scrollIntoView({behavior:"smooth",block:"center"});
+    }
+  }catch(e){ msg.textContent="出錯了："+e.message; }
+  finally{ btn.disabled=false; }
+}
+async function runDoctor(){
+  const out=$("#docout");
+  out.replaceChildren(loading("檢查中…"));
+  try{
+    const d=await api("/api/doctor");
+    const head = d.failCount
+      ? `${d.failCount} 項要處理才能開始`+(d.warnCount?`，${d.warnCount} 項建議處理`:"")
+      : (d.warnCount?`都過了，${d.warnCount} 項建議處理`:"都過了。");
+    out.replaceChildren(
+      el("p",{class:d.failCount?"err":"muted",style:"margin:0 0 10px"},head),
+      el("pre",{},d.output||d.stderr||""));
+  }catch(e){ out.replaceChildren(el("p",{class:"err"},"出錯了："+e.message)); }
+}
+
+/* ---------- 追蹤 ---------- */
+async function renderTrack(){
+  const box=$("#track");
+  box.replaceChildren(el("h2",{},"投遞追蹤"), loading("讀取中…"));
+  let d;
+  try{ d=await api("/api/tracker"); }
+  catch(e){ return box.replaceChildren(el("h2",{},"投遞追蹤"),
+    el("p",{class:"err"},"讀不到："+e.message)); }
+  const kids=[el("h2",{},"投遞追蹤")];
+  if(!d.ok){
+    kids.push(el("p",{class:"lede"},"還沒有投遞紀錄。"),
+      el("p",{class:"muted"},d.error||""));
+    return box.replaceChildren(...kids);
+  }
+  kids.push(el("p",{class:"lede"},`共 ${d.total} 筆投遞。階段由讀信自動更新（終端機的 ./applykit mail）。`));
+  if(!d.total){
+    kids.push(el("div",{class:"card"},el("h3",{},"還沒有投遞紀錄"),
+      el("p",{class:"muted"},"等你在終端機跑過一次不帶 --dry-run 的投遞之後，這裡就會有東西。")));
+  }
+  for(const s of d.stages){
+    if(!s.jobs.length) continue;
+    const t=el("table",{},el("thead",{},el("tr",{},
+      el("th",{},"公司"),el("th",{},"職稱"),el("th",{},"投遞日"),el("th",{},"備註"))));
+    const tb=el("tbody",{});
+    for(const j of s.jobs){
+      tb.append(el("tr",{},el("td",{},j.company||"—"),el("td",{},j.title||"—"),
+        el("td",{class:"muted"},j.appliedAt||"—"),el("td",{class:"muted"},j.note||"")));
+    }
+    t.append(tb);
+    kids.push(el("div",{class:"stageblk"},
+      el("h3",{},s.stage,el("span",{class:"chip"},s.jobs.length)), t));
+  }
+  box.replaceChildren(...kids);
+}
+
+/* ---------- 切頁 ---------- */
+const renderers={review:renderReview,setup:renderSetup,track:renderTrack};
+const done={};
+function go(tab){
+  document.querySelectorAll("nav button").forEach(b=>{
+    if(b.dataset.tab===tab) b.setAttribute("aria-current","page");
+    else b.removeAttribute("aria-current");});
+  for(const id of Object.keys(renderers)) $("#"+id).hidden = (id!==tab);
+  if(!done[tab]){ done[tab]=true; renderers[tab]().catch(e=>{
+    $("#"+tab).replaceChildren(el("p",{class:"err"},"出錯了："+e.message)); }); }
+}
+document.querySelectorAll("nav button").forEach(b=>
+  b.addEventListener("click",()=>go(b.dataset.tab)));
+go("review");
+</script>
+</body>
+</html>

@@ -93,6 +93,7 @@ case "\$cmd" in
   scan)   exec "\$VPY" "\$DIR/scan.py" "\$@" ;;
   track)  exec "\$VPY" "\$DIR/tracker.py" "\$@" ;;
   mail)   exec "\$VPY" "\$DIR/local_mail_tracker.py" "\$@" ;;
+  ui)     exec "\$VPY" "\$DIR/ui.py" "\$@" ;;
   python) exec "\$VPY" "\$@" ;;
   help|-h|--help)
     cat <<'USAGE'
@@ -104,6 +105,7 @@ case "\$cmd" in
   scan                巡查後投遞
   track <子命令>      查看或修改投遞狀態
   mail                讀信更新投遞階段
+  ui                  開本機網頁介面（不會送出申請）
   python <檔案>       用 applykit 的環境執行任意腳本
 USAGE
     ;;
