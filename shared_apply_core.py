@@ -33,13 +33,53 @@ if str(BASE_DIR) not in sys.path:
 
 from answerers import AnswerResult, answer_question  # noqa: E402
 from answerers.base import try_import_answer_facts as _get_answer_facts  # noqa: E402
+import applykit_profile  # noqa: E402
 from applykit_profile import ASK_USER, APPLYKIT_DIR, ProfileError, facts as _facts_ak  # noqa: E402,F401
+
+
+def _sync_profile_state() -> None:
+    """同步 APPLYKIT_DIR / APPLYKIT_PROFILE 與 profile 檔案異動，使 fast-switch 與熱重載生效。"""
+    try:
+        from regions import sync_profile_state
+
+        sync_profile_state()
+    except Exception:
+        env_dir = os.environ.get("APPLYKIT_DIR")
+        env_profile = os.environ.get("APPLYKIT_PROFILE")
+        if env_dir:
+            applykit_profile.APPLYKIT_DIR = Path(env_dir)
+            if not env_profile:
+                applykit_profile.PROFILE_PATH = applykit_profile.APPLYKIT_DIR / "profile.yaml"
+        if env_profile:
+            applykit_profile.PROFILE_PATH = Path(env_profile)
+        applykit_profile._cache = None
+
+
+def _current_applykit_dir() -> Path:
+    _sync_profile_state()
+    if APPLYKIT_DIR != _INITIAL_APPLYKIT_DIR:
+        return APPLYKIT_DIR
+    env_dir = os.environ.get("APPLYKIT_DIR")
+    return Path(env_dir) if env_dir else applykit_profile.APPLYKIT_DIR
+
+
+def _current_state_file() -> Path:
+    if STATE_FILE != _INITIAL_STATE_FILE:
+        return STATE_FILE
+    return _current_applykit_dir() / "state.json"
+
+
+def _current_external_queue_file() -> Path:
+    if EXTERNAL_QUEUE_FILE != _INITIAL_EXTERNAL_QUEUE_FILE:
+        return EXTERNAL_QUEUE_FILE
+    return _current_applykit_dir() / "external_queue.json"
 
 
 def _facts() -> dict:
     """安全延遲讀取個人檔案事實表；尚未建立 profile.yaml 時回傳空 dict，不於 import 期炸出 ProfileError。"""
+    _sync_profile_state()
     try:
-        return _facts_ak()
+        return dict(_facts_ak() or {})
     except (ProfileError, OSError):
         return {}
     except Exception:
@@ -62,9 +102,12 @@ STD_APPLY_PHONE = _fact("手機")
 # ──────────────────────────────────────────────────────────────
 
 
+_INITIAL_APPLYKIT_DIR = APPLYKIT_DIR
 STATE_FILE = APPLYKIT_DIR / "state.json"
+_INITIAL_STATE_FILE = STATE_FILE
 BATCH_INPUT_FILE = BASE_DIR / "batch-input.json"
 EXTERNAL_QUEUE_FILE = APPLYKIT_DIR / "external_queue.json"
+_INITIAL_EXTERNAL_QUEUE_FILE = EXTERNAL_QUEUE_FILE
 JOBS_TG_PY = BASE_DIR / "tracker.py"
 PYTHON_BIN = sys.executable
 USER_DATA_DIR = str(APPLYKIT_DIR / "chrome")
@@ -73,6 +116,44 @@ TRANSCRIPT_PDF_PATH = _fact("成績單檔案")
 EXPECTED_SALARY = _fact("期望月薪")
 
 PENDING_USER_QUESTIONS: list[dict] = []
+
+_SENSITIVE_ID_REFERRAL_RE = re.compile(
+    r"referr(er|ed|al)|recruitment agency|agency name|employee referral",
+    re.I,
+)
+_SENSITIVE_ID_EXCLUDE_RE = re.compile(
+    r"student id|matric|employee id|job id|tax|bank|apple id|user id|linkedin id|"
+    r"name as per|as per nric|as per fin|as per passport",
+    re.I,
+)
+_SENSITIVE_ID_RE = re.compile(
+    r"\bnric\b|\bfin\s*(?:number|no\.?|#)\b|\bfin\b|"
+    r"unique identification number|identification number|identity number|"
+    r"national id|government id|\bid\s*(?:number|no\.?|#)\b|"
+    r"passport\s*(?:number|no\.?|#|id|detail)|護照號碼|護照號|"
+    r"證件號碼|证件号码|唯一識別號碼|唯一识别号码|居留證號碼|身分證字號",
+    re.I,
+)
+_PASSPORT_YESNO_RE = re.compile(
+    r"^\s*(?:do|are|have|will|would|can)\b.*\bpassport\b|\bvalid passport\b|\brequire\s+(?:a\s+)?passport\b",
+    re.I,
+)
+
+
+def is_sensitive_id_question(question_text: str) -> bool:
+    """判斷欄位或題目是否詢問敏感證件號碼（NRIC/FIN/Passport 等），一律回傳 ASK_USER。"""
+    q = (question_text or "").replace("\xa0", " ")
+    q = re.sub(r"\s+", " ", q).strip(" *:：")
+    if not q:
+        return False
+    if _SENSITIVE_ID_REFERRAL_RE.search(q) or _SENSITIVE_ID_EXCLUDE_RE.search(q):
+        return False
+    if _SENSITIVE_ID_RE.search(q):
+        return True
+    ql = q.lower()
+    if ("passport" in ql or "護照" in ql) and not _PASSPORT_YESNO_RE.search(q):
+        return True
+    return False
 
 
 def record_pending_question(question_text: str, job_info: dict | None = None, result: AnswerResult | None = None) -> dict:
@@ -97,6 +178,14 @@ def ask_open_question(
     config: dict | None = None,
 ) -> AnswerResult:
     """透過可抽換的 answerers 介面回答開放式問答，回傳完整 AnswerResult（含 provider 與 needs_user）。"""
+    _sync_profile_state()
+    if is_sensitive_id_question(question_text):
+        return AnswerResult(
+            answer=ASK_USER,
+            provider="rules_only",
+            needs_user=True,
+            reason="需使用者本人輸入（證件號碼）",
+        )
     try:
         return answer_question(
             question_text,
@@ -113,11 +202,22 @@ def ask_open_question(
         )
 
 
-def ask_claude_or_local_fallback(question_text: str, job_info: dict | None = None) -> str:
+def ask_claude_or_local_fallback(
+    question_text: str,
+    job_info: dict | None = None,
+    *,
+    providers=None,
+    config: dict | None = None,
+) -> str:
     """開放式問答擬答：改用 answerers.answer_question() 依設定順序嘗試各後端。
     證件號碼永遠回傳 ASK_USER；無法回答或標記 needs_user=True 時記錄並回傳空字串。"""
-    res = ask_open_question(question_text, job_info=job_info)
-    if res.answer == ASK_USER:
+    res = ask_open_question(
+        question_text,
+        job_info=job_info,
+        providers=providers,
+        config=config,
+    )
+    if res.answer == ASK_USER or ASK_USER in str(res.answer or ""):
         record_pending_question(question_text, job_info, res)
         print(f"    [開放問答需本人輸入] 欄位「{question_text[:60]}」涉及證件號碼，回傳 ASK_USER")
         return ASK_USER
@@ -132,9 +232,10 @@ def ask_claude_or_local_fallback(question_text: str, job_info: dict | None = Non
 
 
 def record_application_answers(job_info: dict, filled_records: list):
-    """將該次投遞所有填寫的欄位、答案與決策依據，完整寫入 Obsidian 投遞填寫答案紀錄.md 及 state.json。"""
+    """將該次投遞所有填寫的欄位、答案與決策依據，完整寫入 answers.md 及 state.json。"""
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    vault_file = APPLYKIT_DIR / "answers.md"
+    vault_file = _current_applykit_dir() / "answers.md"
+    state_file = _current_state_file()
 
     clean = lambda s: str(s or "").replace("|", "／").replace("\n", " ").strip()
     apply_type = job_info.get("applyType", "easy")
@@ -174,19 +275,19 @@ def record_application_answers(job_info: dict, filled_records: list):
         except Exception:
             time.sleep(0.5)
 
-    if STATE_FILE.exists():
+    if state_file.exists():
         try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
+            with open(state_file, "r", encoding="utf-8") as f:
                 state_data = json.load(f)
             jid = str(job_info.get("jobId", ""))
             if jid and "jobs" in state_data and jid in state_data["jobs"]:
                 state_data["jobs"][jid]["answers"] = filled_records
-                with open(STATE_FILE, "w", encoding="utf-8") as f:
+                with open(state_file, "w", encoding="utf-8") as f:
                     json.dump(state_data, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
 
-    print(f"\n  📋 [答案已完整記錄] 該職缺共記錄 {len(filled_records)} 筆填表答案至 Obsidian「求職投遞/投遞填寫答案紀錄.md」！")
+    print(f"\n  📋 [答案已完整記錄] 該職缺共記錄 {len(filled_records)} 筆填表答案至 {vault_file}！")
 
 
 def mark_job_status(jid: str, status: str, note: str = ""):
@@ -207,10 +308,11 @@ def claim_job(jid: str, owner: str) -> bool:
 
 def enqueue_external_job(job_info: dict, external_url: str = ""):
     """將外部應徵職缺交接給 ExternalApplyAgent 獨立佇列，避免阻塞 Easy Apply 管線。"""
+    ext_queue_file = _current_external_queue_file()
     try:
         queue = []
-        if EXTERNAL_QUEUE_FILE.exists():
-            with open(EXTERNAL_QUEUE_FILE, "r", encoding="utf-8") as f:
+        if ext_queue_file.exists():
+            with open(ext_queue_file, "r", encoding="utf-8") as f:
                 queue = json.load(f)
         jid = str(job_info.get("jobId", ""))
         if not any(str(item.get("jobId")) == jid for item in queue):
@@ -223,48 +325,86 @@ def enqueue_external_job(job_info: dict, external_url: str = ""):
                 "applyType": "external",
                 "queuedAt": datetime.datetime.now().isoformat(),
             })
-            EXTERNAL_QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(EXTERNAL_QUEUE_FILE, "w", encoding="utf-8") as f:
+            ext_queue_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(ext_queue_file, "w", encoding="utf-8") as f:
                 json.dump(queue, f, ensure_ascii=False, indent=2)
             print(f"  📥 [職缺交接] 已將外部應徵職缺「{job_info.get('company')} - {job_info.get('title')}」移交至 ExternalApplyAgent 佇列。")
     except Exception as e:
         print(f"  ⚠️ 寫入外部佇列失敗: {e}")
 
 
+def _is_placeholder_option(opt: str) -> bool:
+    ol = (opt or "").strip().lower()
+    return ol in {"", "-", "--", "---", "select", "select...", "select an option", "please select", "choose", "choose...", "choose an option", "請選擇"}
+
+
+def _extract_grad_year(grad_str: str) -> str:
+    m = re.search(r"\b(20\d{2}|19\d{2})\b", grad_str or "")
+    return m.group(1) if m else ""
+
+
 def resolve_option(q: str, opts: list[str]) -> str:
-    """依據 13-投遞標準答案.md 及候選人真實事實，精準解析單選或下拉選單答案（絕不盲目選 Yes 或無關項目）。"""
-    q_low = q.lower()
-    opts_clean = [o.strip() for o in opts if o.strip()]
+    """依據 applykit_profile 事實與地區規則，精準解析單選或下拉選單答案（證件題回 ASK_USER，絕不盲目猜測）。"""
+    q_low = (q or "").lower()
+    opts_clean = [o.strip() for o in opts if o and o.strip() and not _is_placeholder_option(o)]
+    if not opts_clean:
+        opts_clean = [o.strip() for o in opts if o and o.strip()]
     opts_low = [o.lower() for o in opts_clean]
 
     if not opts_clean:
         return ""
 
-    # 0. 規則優先（answer_facts）：可實習期間、全職/兼職、學歷層級、國碼、親友、隱私聲明、學校
+    # 證件號碼題或含 NRIC/FIN/Passport 的 ID 類別題，一律回傳 ASK_USER
+    if is_sensitive_id_question(q):
+        return ASK_USER
+    if re.search(r"\b(id|identification|identity|document)\s*(type|number|no\.?|#)?\b|證件|身分證", q_low):
+        if any(re.search(r"\b(nric|fin|passport)\b", o) for o in opts_low):
+            return ASK_USER
+
+    f = _facts()
+
+    # 0. 規則優先（answer_facts）：地區規則、工作許可、薪資級距、全職/兼職、學歷層級、國碼、親友、隱私聲明、學校
     af = _get_answer_facts()
     if af is not None:
         try:
             rule = af.rule_option(q, opts_clean)
             if rule == af.NO_GUESS:
                 return ""
+            if rule == ASK_USER:
+                return ASK_USER
             if rule:
                 return rule
         except Exception:
             pass
 
-    # 1. 簽證擔保 (Sponsorship) - 候選人持有 NUS Student Pass 可全職實習抵學分，不需雇主提供 Sponsorship
+    # 1. 簽證擔保 (Sponsorship) - 依 profile 的 needs_sponsorship / can_work_without_sponsorship 動態判斷
+    if re.search(r"without\s+(?:visa\s+|work\s+)?sponsorship", q_low):
+        can_work = str(f.get("可否無需協辦即工作", "")).lower() == "yes"
+        targets = [r"^\W*(yes|true)\b"] if can_work else [r"^\W*(no|false)\b"]
+        for pat in targets:
+            for idx, o in enumerate(opts_low):
+                if re.search(pat, o):
+                    return opts_clean[idx]
+
     if any(k in q_low for k in ["sponsor", "sponsorship", "require visa", "require work pass", "visa support"]):
-        for idx, o in enumerate(opts_low):
-            if any(k in o for k in ["no", "false", "not require", "do not require", "no sponsorship"]):
-                return opts_clean[idx]
-        return opts_clean[0]
+        needs_sp = str(f.get("需要雇主協辦工作許可", "No")).lower() == "yes"
+        if needs_sp:
+            for idx, o in enumerate(opts_low):
+                if re.search(r"^\W*(yes|true)\b", o) or ("require" in o and "not require" not in o and "do not" not in o):
+                    return opts_clean[idx]
+        else:
+            for idx, o in enumerate(opts_low):
+                if re.search(r"^\W*(no|false)\b", o) or any(k in o for k in ["not require", "do not require", "no sponsorship"]):
+                    return opts_clean[idx]
+        return ""
 
     # 2. 公民 / PR / 簽證種類 (Citizen / PR / Residency / Pass Type)
-    # 2026-11-20：原本用 "pr" 子字串，會誤中 privacy／previously／present，導致隱私聲明選 No
     if any(k in q_low for k in ["citizen", "permanent resident", "work pass", "visa status", "residency", "immigration"]) or re.search(r"\bpr\b", q_low):
-        for idx, o in enumerate(opts_low):
-            if "student" in o:
-                return opts_clean[idx]
+        work_status = str(f.get("工作許可身分", "")).lower()
+        if work_status:
+            for idx, o in enumerate(opts_low):
+                if work_status in o or any(tok in o for tok in work_status.split() if len(tok) >= 4):
+                    return opts_clean[idx]
         for idx, o in enumerate(opts_low):
             if any(k in o for k in ["non-resident", "non resident", "foreigner", "other"]):
                 return opts_clean[idx]
@@ -272,26 +412,35 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if o in ["no", "false"]:
                 return opts_clean[idx]
 
-    # 3. 合法在新加坡工作 / 實習資格 (Authorized / eligible to work in Singapore)
+    # 3. 合法工作 / 實習資格 (Authorized / eligible to work)
     if any(k in q_low for k in ["authorized", "eligible", "legal right", "permit to work", "work eligibility"]):
+        can_work = str(f.get("可否無需協辦即工作", "Yes")).lower() == "yes"
+        targets = ["yes", "true"] if can_work else ["no", "false"]
         for idx, o in enumerate(opts_low):
-            if o in ["yes", "true"]:
+            if o in targets:
                 return opts_clean[idx]
 
-    # 4. 在學身分 (Currently enrolled / student / Singapore university / NUS / NTU / SMU)
-    if any(k in q_low for k in ["currently enrolled", "current student", "university student", "singapore university", "nus", "ntu", "smu"]):
-        if "bachelor" in q_low and "master" not in q_low:
+    # 4. 在學身分 (Currently enrolled / student)
+    if any(k in q_low for k in ["currently enrolled", "current student", "university student", "singapore university"]):
+        deg_low = str(f.get("學位", "")).lower()
+        is_postgrad = any(k in deg_low for k in ["master", "msc", "phd", "doctor", "postgrad"])
+        if "bachelor" in q_low and "master" not in q_low and is_postgrad:
             for idx, o in enumerate(opts_low):
                 if o in ["no", "false"]:
                     return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if o in ["yes", "true"]:
-                return opts_clean[idx]
+        if f.get("目前學校") or "student" in str(f.get("工作許可身分", "")).lower():
+            for idx, o in enumerate(opts_low):
+                if o in ["yes", "true"]:
+                    return opts_clean[idx]
 
-    # 5. 全職實習承諾 (Full-time / commit 6 months / Jan - Jun / 5 days)
+    # 5. 全職/兼職承諾
+    ft_pref = str(f.get("全職或兼職", "Full-time")).lower()
     if any(k in q_low for k in ["part-time", "part time", "full-time", "full time"]):
+        want_part = "part" in ft_pref
         for idx, o in enumerate(opts_low):
-            if ("full-time" in o or "full time" in o) and ("part-time" not in o and "part time" not in o and "less than" not in o):
+            if want_part and ("part-time" in o or "part time" in o):
+                return opts_clean[idx]
+            if (not want_part) and ("full-time" in o or "full time" in o) and ("part-time" not in o and "part time" not in o and "less than" not in o):
                 return opts_clean[idx]
 
     if "internship duration" in q_low or ("duration" in q_low and any("month" in x for x in opts_low)):
@@ -304,11 +453,21 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if o in ["yes", "true"]:
                 return opts_clean[idx]
 
-    # 5.1 學程分類 (Diploma / Undergraduate / Postgraduate) - 碩士在讀屬於 Postgraduate
+    # 5.1 學程分類 (Diploma / Undergraduate / Postgraduate) - 依 profile 學位動態判斷
     if any(k in q_low for k in ["diploma", "undergraduate", "postgraduate"]):
-        for idx, o in enumerate(opts_low):
-            if "postgraduate" in o or "master" in o:
-                return opts_clean[idx]
+        deg_low = str(f.get("學位", "")).lower()
+        if any(k in deg_low for k in ["phd", "doctor"]):
+            pref = ["phd", "doctor", "postgraduate", "master"]
+        elif any(k in deg_low for k in ["bachelor", "bsc", "ba", "bba", "undergrad"]):
+            pref = ["undergraduate", "bachelor"]
+        elif any(k in deg_low for k in ["diploma", "polytechnic", "associate"]):
+            pref = ["diploma", "polytechnic", "associate"]
+        else:
+            pref = ["postgraduate", "master"]
+        for key in pref:
+            for idx, o in enumerate(opts_low):
+                if key in o:
+                    return opts_clean[idx]
 
     # 5.2 隱私條款與資料授權 (Consent / Privacy / Confirmed)
     if any(k in q_low for k in ["consent", "privacy", "agreement", "personal data", "confirmed", "acknowledge"]):
@@ -316,60 +475,77 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if any(c in o for c in ["confirmed", "agree", "yes", "accept", "i consent", "i agree"]):
                 return opts_clean[idx]
 
-    # 5.3 學分實習 (Credit-bearing vs Non-credit-bearing) - 候選人 NUS 實習為抵免學分 (Credit-bearing)
+    # 5.3 學分實習 (Credit-bearing vs Non-credit-bearing) - 依 profile 判斷
     if any(k in q_low for k in ["credit-bearing", "credit bearing", "curriculum", "internship type"]) or any("credit-bearing" in o for o in opts_low):
-        for idx, o in enumerate(opts_low):
-            if "credit-bearing" in o and "non" not in o:
-                return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if "credit" in o and "non" not in o:
-                return opts_clean[idx]
+        is_credit = str(f.get("學分實習", "")).lower() == "yes"
+        if is_credit:
+            for idx, o in enumerate(opts_low):
+                if "credit-bearing" in o and "non" not in o:
+                    return opts_clean[idx]
+            for idx, o in enumerate(opts_low):
+                if "credit" in o and "non" not in o:
+                    return opts_clean[idx]
+        else:
+            for idx, o in enumerate(opts_low):
+                if "non-credit" in o or "non credit" in o:
+                    return opts_clean[idx]
 
-    # 5.4 年滿 18 歲 / 合法年齡 (Legal age / 18 years of age or older)
+    # 5.4 年滿 18 歲 / 合法年齡
     if any(k in q_low for k in ["18 years", "legal age", "eighteen"]):
         for idx, o in enumerate(opts_low):
             if o in ["yes", "true"]:
                 return opts_clean[idx]
 
-    # 5.5 親屬關係 / 利益衝突 / 犯罪紀錄 / 曾任職 (Relatives / personal relationship / conflict / convicted / previously worked)
+    # 5.5 親屬關係 / 利益衝突 / 犯罪紀錄 / 曾任職
     if any(k in q_low for k in ["relative", "relationship", "conflict of interest", "convicted", "criminal", "previously worked", "prior employee", "former employee", "worked for", "工作過", "以前在", "曾任職", "曾受僱", "親友", "利益衝突"]):
         for idx, o in enumerate(opts_low):
             if o in ["no", "false", "不", "否", "沒有"]:
                 return opts_clean[idx]
 
-    # 6. 學校 (School / University) - 嚴格鎖定 NUS 或 NCKU，使用單詞邊界防範如 Albertus Magnus (含有 magNUS) 等誤判
+    # 6. 學校 (School / University) - 動態比對 profile 目前學校與先前學歷，找不到才選 Other
     if any(k in q_low for k in ["school", "university", "institution", "college", "教育", "學校"]):
-        for idx, o in enumerate(opts_low):
-            if "national university of singapore" in o or re.search(r"\bnus\b|\(nus\)", o):
-                return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if "national cheng kung" in o or "cheng kung" in o or re.search(r"\bncku\b|\(ncku\)", o):
-                return opts_clean[idx]
+        cur_school = str(f.get("目前學校", "")).strip().lower()
+        prev_school = str(f.get("大學", "")).split("，")[0].split(",")[0].strip().lower()
+        for sc in (cur_school, prev_school):
+            if not sc:
+                continue
+            for idx, o in enumerate(opts_low):
+                if o == sc or (len(sc) >= 4 and (sc in o or (len(o) >= 4 and o in sc))):
+                    return opts_clean[idx]
         for idx, o in enumerate(opts_low):
             if re.search(r"\bother\b", o):
                 return opts_clean[idx]
+        return ""
 
     # 7. 學位等級 (Degree level)
     if any(k in q_low for k in ["degree", "qualification", "level of education", "highest education", "education level"]):
-        for idx, o in enumerate(opts_low):
-            if "master" in o:
-                return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if "bachelor" in o:
-                return opts_clean[idx]
+        deg_low = str(f.get("學位", "")).lower()
+        if any(k in deg_low for k in ["phd", "doctor"]):
+            pref_keys = ["phd", "doctor", "postgraduate", "master"]
+        elif any(k in deg_low for k in ["bachelor", "bsc", "ba", "bba", "undergrad"]):
+            pref_keys = ["undergraduate", "bachelor"]
+        elif any(k in deg_low for k in ["diploma", "polytechnic", "associate"]):
+            pref_keys = ["diploma", "polytechnic", "associate"]
+        else:
+            pref_keys = ["postgraduate", "post-graduate", "master"]
+        for key in pref_keys:
+            for idx, o in enumerate(opts_low):
+                if key in o:
+                    return opts_clean[idx]
 
     # 8. 國籍 (Nationality / Country of citizenship)
     if any(k in q_low for k in ["nationality", "citizenship", "country of origin"]):
-        for idx, o in enumerate(opts_low):
-            if "taiwan" in o:
-                return opts_clean[idx]
+        nat = str(f.get("國籍", "")).strip().lower()
+        if nat:
+            for idx, o in enumerate(opts_low):
+                if nat in o or (len(nat) >= 5 and nat[:5] in o):
+                    return opts_clean[idx]
         for idx, o in enumerate(opts_low):
             if "other" in o:
                 return opts_clean[idx]
 
     # 9. 性別 (Gender)
     if any(k in q_low for k in ["gender", "sex"]):
-        # 標準答案：性別 Prefer not to say（2026-11-20 改，原本先選 Male）
         for idx, o in enumerate(opts_low):
             if any(k in o for k in ["prefer not", "decline", "not to say", "not declared", "do not wish", "choose not", "not specified"]):
                 return opts_clean[idx]
@@ -385,7 +561,7 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if any(no_k in o for no_k in ["no", "false", "none", "not applicable", "n/a"]):
                 return opts_clean[idx]
 
-    # 11. 熟練度 / 等級 (Proficiency / Rating / Level)
+    # 11. 熟練度 / 等級
     if any(k in q_low for k in ["proficiency", "level", "rate your", "how would you rate"]):
         for idx, o in enumerate(opts_low):
             if any(k in o for k in ["advanced", "intermediate", "working", "professional", "fluent"]):
@@ -394,7 +570,7 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if any(k in o for k in ["4", "7", "8", "3", "5"]):
                 return opts_clean[idx]
 
-    # 12. 條款、同意、確認、聲明、成年、隱私 (必須為 Yes / Agree / Accept)
+    # 12. 條款、同意、確認、聲明、成年、隱私
     if any(k in q_low for k in ["agree", "consent", "acknowledge", "confirm", "declare", "declaration", "18", "certify", "privacy", "notice", "policy"]):
         for idx, o in enumerate(opts_low):
             if any(yes_k in o for yes_k in ["yes", "true", "agree", "accept", "confirm", "acknowledge"]):
@@ -402,26 +578,27 @@ def resolve_option(q: str, opts: list[str]) -> str:
 
     # 13. 畢業年份 (Graduation year)
     if any(k in q_low for k in ["graduate", "graduation", "when do you graduate", "graduating", "completion year", "畢業"]):
-        for idx, o in enumerate(opts_low):
-            if "2027" in o:
-                return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if any(yr in o for yr in ["jun", "june", "27"]):
-                return opts_clean[idx]
+        grad_year = _extract_grad_year(str(f.get("預計畢業", "")))
+        if grad_year:
+            for idx, o in enumerate(opts_low):
+                if grad_year in o:
+                    return opts_clean[idx]
 
     # 14. 每週實習天數 (Days per week)
     if any(k in q_low for k in ["days per week", "how many days", "commit to the internship"]):
+        days = str(f.get("每週天數", "5") or "5").strip()
         for idx, o in enumerate(opts_low):
-            if "5" in o:
+            if days in o:
                 return opts_clean[idx]
 
     # 15. 當前學位/科系領域
     if any(k in q_low for k in ["academic status", "current status", "degree field", "pursuing a degree"]):
+        deg_tokens = [
+            t for t in re.findall(r"[a-z]{3,}", str(f.get("學位", "")).lower())
+            if t not in ("master", "bachelor", "science", "arts", "degree")
+        ]
         for idx, o in enumerate(opts_low):
-            if any(k in o for k in ["computer science", "related engineering", "information technology"]):
-                return opts_clean[idx]
-        for idx, o in enumerate(opts_low):
-            if "business administration" in o:
+            if deg_tokens and any(tok in o for tok in deg_tokens):
                 return opts_clean[idx]
 
     # 二選一安全降級：嚴格區分正面題與限制/合規題，絕不盲目默認 Yes
@@ -434,7 +611,7 @@ def resolve_option(q: str, opts: list[str]) -> str:
             if o in ["yes", "true"]:
                 return opts_clean[idx]
 
-    return opts_clean[0]
+    return ""
 
 
 async def escalate_unverified_job_to_gemini(page, job_info: dict, violations: list, filled_records: list, trace_session=None):
@@ -442,7 +619,7 @@ async def escalate_unverified_job_to_gemini(page, job_info: dict, violations: li
     將未能通過審查/自我修正失敗的表單，安全轉交 Gemini 與 Telegram，絕不隨便送出！
     """
     try:
-        escalations_dir = BASE_DIR / "gemini_escalations"
+        escalations_dir = _current_applykit_dir() / "gemini_escalations"
         escalations_dir.mkdir(parents=True, exist_ok=True)
         jid = job_info.get("jobId", "unknown")
         company = job_info.get("company", "Unknown")
