@@ -95,29 +95,30 @@ else:
           "pip install keyring secretstorage")
 
 # ---------- 6. 個人檔案 ----------
-REQUIRED = [
-    ("identity", "first_name"), ("identity", "last_name"), ("identity", "email"),
-    ("identity", "phone"), ("identity", "nationality"),
-    ("location", "city"), ("location", "country"),
-    ("work_authorization", "status"),
-    ("education", "current_school"), ("education", "degree"),
-    ("education", "expected_graduation"),
-    ("availability", "internship_start"), ("availability", "internship_end"),
-    ("documents", "resume"),
-]
+# 必填清單直接從 profile_schema 推導。以前這裡自己維護一份，結果 setup 問了
+# 四個欄位而 doctor 不檢查，也漏掉 search.keywords——全綠卻一筆都抓不到。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import profile_schema as SCHEMA
+except Exception:
+    SCHEMA = None
+
 if not PROFILE.exists():
     check("個人檔案", FAIL, f"找不到 {PROFILE}", "./applykit setup")
+elif SCHEMA is None:
+    check("個人檔案", FAIL, "讀不到 profile_schema.py", "確認安裝目錄完整")
 else:
     try:
         import yaml
         prof = yaml.safe_load(PROFILE.read_text(encoding="utf-8")) or {}
-        missing = [f"{a}.{b}" for a, b in REQUIRED
-                   if not str((prof.get(a) or {}).get(b) or "").strip()]
+        required = [f for f in SCHEMA.FIELDS if f.required]
+        # read_value 會把布林轉成 yes/no、把 None 轉成空字串，所以 False 不會被誤判成缺值
+        missing = [f.path for f in required if f.validate(SCHEMA.read_value(prof, f))]
         if missing:
             check("個人檔案", FAIL, f"缺 {len(missing)} 個必填欄位：" + "、".join(missing[:6])
                   + ("…" if len(missing) > 6 else ""), f"編輯 {PROFILE} 或重跑 ./applykit setup")
         else:
-            check("個人檔案", OK, f"{len(REQUIRED)} 個必填欄位齊全")
+            check("個人檔案", OK, f"{len(required)} 個必填欄位齊全")
 
         # 搜尋條件：空的關鍵字會讓 scan 一筆都抓不到，但前面的必填檢查看不出來
         srch = prof.get("search") or {}
