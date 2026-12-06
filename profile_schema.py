@@ -155,7 +155,14 @@ SECTIONS = [
             "這組是最常被用來篩掉人的題目。答錯比答「需要協辦」更糟——"
             "對方事後發現，等於你在申請表上說了假話。", [
                 Field("work_authorization", "status", "你在目標國家的身分", required=True,
-                      hint="例：Student Pass / Employment Pass / Citizen / Permanent Resident"),
+                      hint=(
+                          "依目標地區填寫實際身分（勿填證件號碼）。"
+                          "SG：Student Pass / Employment Pass / SC / PR；"
+                          "TW：台灣國民 / 永久居留證 (APRC) / 就業金卡 / 工作許可 (ARC)；"
+                          "US：US Citizen / Green Card / F-1 OPT / H-1B；"
+                          "UK：British Citizen / ILR / Graduate Visa / Skilled Worker；"
+                          "EU：EU Citizen / EU Blue Card / National Work Permit"
+                      )),
                 Field("work_authorization", "needs_sponsorship",
                       "需要雇主幫你辦工作許可嗎？", kind="bool", required=True),
             ]),
