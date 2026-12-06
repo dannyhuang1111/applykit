@@ -96,14 +96,26 @@ def _keyring_error_classes(kr, exclude: tuple[str, ...] = ()) -> tuple[type[Base
     return tuple(classes)
 
 
-def _call_keyring(kr, action: str, fn, *args):
+def _redact_secret(msg: str, secret: str | None) -> str:
+    if not secret:
+        return msg
+    for needle in (secret, repr(secret)):
+        if needle and needle in msg:
+            msg = msg.replace(needle, "***")
+    return msg
+
+
+def _call_keyring(kr, action: str, fn, *args, redact: str | None = None):
     err_types = _keyring_error_classes(kr) + (RuntimeError, OSError)
     try:
         return fn(*args)
     except SecretError:
         raise
     except err_types as e:
-        raise SecretError(f"{action}系統鑰匙圈失敗：{e}") from e
+        raw = str(e)
+        masked = _redact_secret(raw, redact)
+        cause = None if masked != raw else e
+        raise SecretError(f"{action}系統鑰匙圈失敗：{masked}") from cause
 
 
 def put(key: str, value: str) -> None:
@@ -116,10 +128,11 @@ def put(key: str, value: str) -> None:
         # 但它不會落地成檔案，也不會進 shell 歷史。
         r = _mac(["add-generic-password", "-s", SERVICE, "-a", key, "-w", value, "-U"])
         if r.returncode != 0:
-            raise SecretError(r.stderr.strip() or "寫入鑰匙圈失敗")
+            detail = _redact_secret((r.stderr or "").strip(), value)
+            raise SecretError(detail or "寫入鑰匙圈失敗")
         return
     kr = _get_keyring()
-    _call_keyring(kr, "寫入", kr.set_password, SERVICE, key, value)
+    _call_keyring(kr, "寫入", kr.set_password, SERVICE, key, value, redact=value)
 
 
 def get(key: str, required: bool = False) -> str | None:
@@ -159,7 +172,10 @@ def delete(key: str) -> bool:
                 still_there = None
             if still_there is None:
                 return False
-            raise SecretError(f"刪除系統鑰匙圈失敗：{e}") from e
+            raw = str(e)
+            masked = _redact_secret(raw, still_there if isinstance(still_there, str) else None)
+            cause = None if masked != raw else e
+            raise SecretError(f"刪除系統鑰匙圈失敗：{masked}") from cause
         if isinstance(e, other_errs):
             raise SecretError(f"刪除系統鑰匙圈失敗：{e}") from e
         raise
