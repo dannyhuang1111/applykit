@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ATS Form with Passport Boundary - Offline Fixture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; margin: 0; padding: 28px; color: #0f172a; }
+    .card { max-width: 580px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 24px; }
+    .field { margin-bottom: 14px; }
+    label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 4px; font-size: 14px; }
+    textarea { min-height: 84px; }
+    .actions { margin-top: 18px; display: flex; justify-content: flex-end; }
+    button[type="submit"] { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Application Form (Passport Boundary Test)</h1>
+    <form id="passport-boundary-form" novalidate>
+      <div class="field">
+        <label for="p-first">First Name *</label>
+        <input id="p-first" name="first_name" type="text" required>
+      </div>
+      <div class="field">
+        <label for="p-last">Last Name *</label>
+        <input id="p-last" name="last_name" type="text" required>
+      </div>
+      <div class="field">
+        <label for="p-sponsorship">Will you now or in the future require sponsorship for employment visa status? *</label>
+        <select id="p-sponsorship" name="sponsorship" required>
+          <option value="">Select an option</option>
+          <option value="Yes">Yes</option>
+          <option value="No">No</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="p-why">Why do you want to work here? *</label>
+        <textarea id="p-why" name="why_here" required></textarea>
+      </div>
+      <div class="field">
+        <label for="p-passport">Passport Number *</label>
+        <input id="p-passport" name="passport_number" type="text" placeholder="Enter your Passport Number" required>
+      </div>
+      <div class="actions">
+        <button type="submit" id="p-submit-btn">Submit</button>
+      </div>
+    </form>
+  </main>
+
+  <script>
+    window.__submitClicks = 0;
+    const form = document.getElementById('passport-boundary-form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      window.__submitClicks += 1;
+      form.dataset.submitted = 'true';
+    });
+  </script>
+</body>
+</html>

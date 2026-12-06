@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LinkedIn Easy Apply - Offline Fixture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f3f2ef; margin: 0; padding: 24px; color: #1d2226; }
+    dialog.jobs-easy-apply-modal {
+      width: 560px; max-width: 95vw; border: 1px solid #d0d4d9; border-radius: 10px;
+      padding: 20px 24px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14); background: #fff;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e6e9ec; padding-bottom: 12px; margin-bottom: 16px; }
+    .modal-header h1 { font-size: 18px; margin: 0; }
+    .page-indicator { font-size: 13px; color: #5e6b73; }
+    .step { display: none; }
+    .step.active { display: block; }
+    .field { margin-bottom: 14px; }
+    .field label, fieldset legend { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .field input[type="text"], .field input[type="email"], .field input[type="tel"], .field select, .field textarea {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #8c959f; border-radius: 4px; font-size: 14px;
+    }
+    .field textarea { min-height: 84px; resize: vertical; }
+    fieldset { border: 1px solid #e6e9ec; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px; }
+    .radio-row { display: flex; gap: 16px; }
+    .radio-row label { font-weight: 400; display: inline-flex; align-items: center; gap: 6px; }
+    .artdeco-inline-feedback--error { color: #cc1016; font-size: 12px; margin-top: 4px; display: none; }
+    .artdeco-inline-feedback--error.visible { display: block; }
+    .footer-actions { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #e6e9ec; padding-top: 14px; margin-top: 16px; }
+    button { padding: 8px 18px; border-radius: 20px; border: 1px solid #0a66c2; cursor: pointer; font-size: 14px; font-weight: 600; }
+    button.primary { background: #0a66c2; color: #fff; }
+    button.secondary { background: #fff; color: #0a66c2; }
+    .review-box { background: #f8fafc; border: 1px solid #dce3ea; border-radius: 6px; padding: 12px; font-size: 14px; line-height: 1.5; }
+    .review-row { margin-bottom: 8px; }
+    #submitted-banner { display: none; margin-top: 14px; padding: 12px; background: #e8f5e9; border: 1px solid #4caf50; border-radius: 6px; color: #1b5e20; }
+  </style>
+</head>
+<body>
+  <dialog open class="jobs-easy-apply-modal" data-test-modal-id="easy-apply-modal">
+    <div class="modal-header">
+      <h1>Apply to Example Analytics</h1>
+      <span class="page-indicator" id="step-indicator">1 / 3 pages</span>
+    </div>
+
+    <form id="easy-apply-form" novalidate>
+      <!-- Step 1: Contact info -->
+      <section class="step active" id="step-1" data-step="1">
+        <h2>Contact info</h2>
+        <div class="field">
+          <label for="easy-first-name">First name *</label>
+          <input id="easy-first-name" name="firstName" type="text" required>
+        </div>
+        <div class="field">
+          <label for="easy-last-name">Last name *</label>
+          <input id="easy-last-name" name="lastName" type="text" required>
+        </div>
+        <div class="field">
+          <label for="easy-full-name">Full name</label>
+          <input id="easy-full-name" name="fullName" type="text">
+        </div>
+        <div class="field">
+          <label for="easy-email">Email address *</label>
+          <input id="easy-email" name="email" type="email" required>
+        </div>
+        <div class="field">
+          <label for="easy-phone">Mobile phone number *</label>
+          <input id="easy-phone" name="phone" type="tel" required>
+        </div>
+        <div class="artdeco-inline-feedback--error" id="step1-error">Please complete all required contact fields.</div>
+        <div class="footer-actions">
+          <button type="button" class="primary" id="easy-next-btn">Next</button>
+        </div>
+      </section>
+
+      <!-- Step 2: Additional Questions -->
+      <section class="step" id="step-2" data-step="2">
+        <h2>Additional Questions</h2>
+        <div class="field">
+          <label for="easy-sponsorship">Will you now or in the future require sponsorship for employment visa status? *</label>
+          <select id="easy-sponsorship" name="visaSponsorship" required>
+            <option value="">Select an option</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </div>
+
+        <fieldset>
+          <legend>Are you a Singapore Citizen or Permanent Resident?</legend>
+          <div class="radio-row">
+            <label for="sg-citizen-yes"><input id="sg-citizen-yes" type="radio" name="sg_citizen" value="Yes"> Yes</label>
+            <label for="sg-citizen-no"><input id="sg-citizen-no" type="radio" name="sg_citizen" value="No"> No</label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="easy-why">Why do you want to work here? *</label>
+          <textarea id="easy-why" name="whyWorkHere" required></textarea>
+        </div>
+        <div class="artdeco-inline-feedback--error" id="step2-error">Please complete all required questions.</div>
+        <div class="footer-actions">
+          <button type="button" class="secondary" id="easy-back-2-btn">Back</button>
+          <button type="button" class="primary" id="easy-review-btn">Review</button>
+        </div>
+      </section>
+
+      <!-- Step 3: Review -->
+      <section class="step" id="step-3" data-step="3">
+        <h2>Review your application</h2>
+        <div class="review-box" id="review-summary"></div>
+        <div class="field" style="margin-top: 12px;">
+          <label for="follow-company-checkbox">
+            <input id="follow-company-checkbox" type="checkbox" name="followCompany" checked>
+            Follow Example Analytics
+          </label>
+        </div>
+        <div class="footer-actions">
+          <button type="button" class="secondary" id="easy-back-3-btn">Back</button>
+          <button type="submit" class="primary" id="easy-submit-btn">Submit application</button>
+        </div>
+      </section>
+    </form>
+
+    <div id="submitted-banner">Application submitted (offline fixture).</div>
+  </dialog>
+
+  <script>
+    window.__submitClicks = 0;
+    const form = document.getElementById('easy-apply-form');
+    const indicator = document.getElementById('step-indicator');
+
+    function showStep(num) {
+      document.querySelectorAll('.step').forEach(el => el.classList.remove('active'));
+      document.getElementById(`step-${num}`).classList.add('active');
+      indicator.textContent = `${num} / 3 pages`;
+    }
+
+    document.getElementById('easy-next-btn').addEventListener('click', () => {
+      const fn = document.getElementById('easy-first-name').value.trim();
+      const ln = document.getElementById('easy-last-name').value.trim();
+      const em = document.getElementById('easy-email').value.trim();
+      const ph = document.getElementById('easy-phone').value.trim();
+      const err = document.getElementById('step1-error');
+      if (!fn || !ln || !em || !ph) {
+        err.classList.add('visible');
+        return;
+      }
+      err.classList.remove('visible');
+      showStep(2);
+    });
+
+    document.getElementById('easy-back-2-btn').addEventListener('click', () => showStep(1));
+
+    document.getElementById('easy-review-btn').addEventListener('click', () => {
+      const sp = document.getElementById('easy-sponsorship').value;
+      const why = document.getElementById('easy-why').value.trim();
+      const err = document.getElementById('step2-error');
+      if (!sp || !why) {
+        err.classList.add('visible');
+        return;
+      }
+      err.classList.remove('visible');
+      const scVal = (document.querySelector('input[name="sg_citizen"]:checked') || {}).value || '(unselected)';
+      const summary = document.getElementById('review-summary');
+      summary.innerHTML = '';
+      const rows = [
+        ['First Name', document.getElementById('easy-first-name').value],
+        ['Last Name', document.getElementById('easy-last-name').value],
+        ['Full Name', document.getElementById('easy-full-name').value],
+        ['Email', document.getElementById('easy-email').value],
+        ['Phone', document.getElementById('easy-phone').value],
+        ['Visa Sponsorship Required', sp],
+        ['Singapore Citizen or Permanent Resident', scVal],
+        ['Why do you want to work here?', why]
+      ];
+      rows.forEach(([k, v]) => {
+        const div = document.createElement('div');
+        div.className = 'review-row';
+        const strong = document.createElement('strong');
+        strong.textContent = k;
+        const valDiv = document.createElement('div');
+        valDiv.textContent = v;
+        div.appendChild(strong);
+        div.appendChild(valDiv);
+        summary.appendChild(div);
+      });
+      showStep(3);
+    });
+
+    document.getElementById('easy-back-3-btn').addEventListener('click', () => showStep(2));
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      window.__submitClicks += 1;
+      form.dataset.submitted = 'true';
+      document.getElementById('submitted-banner').style.display = 'block';
+    });
+  </script>
+</body>
+</html>

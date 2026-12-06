@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Workday Application - Offline Fixture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f5f7fa; margin: 0; padding: 28px; color: #1f2937; }
+    .wd-card { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #d1d5db; border-radius: 8px; padding: 24px; }
+    h1 { font-size: 20px; margin-top: 0; }
+    h2 { font-size: 16px; border-bottom: 1px solid #e5e7eb; padding-bottom: 6px; margin-top: 20px; }
+    [data-automation-id^="formField-"] { margin-bottom: 14px; }
+    label, [data-automation-id="formLabel"] { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #9ca3af; border-radius: 4px; font-size: 14px; }
+    textarea { min-height: 84px; }
+    .actions { margin-top: 20px; display: flex; justify-content: flex-end; }
+    button[data-automation-id="submitButton"] { background: #0875e1; color: #fff; border: none; border-radius: 20px; padding: 10px 22px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    #wd-submitted { display: none; margin-top: 14px; padding: 12px; background: #ecfdf5; border: 1px solid #10b981; border-radius: 6px; color: #065f46; }
+  </style>
+</head>
+<body>
+  <main class="wd-card" data-automation-id="applyFlowPage">
+    <h1>Workday Candidate Application</h1>
+    <form id="workday-form" novalidate>
+      <div data-automation-id="legalNameSection">
+        <h2 data-automation-id="legalNameSectionLabel">Legal Name</h2>
+
+        <div data-automation-id="formField-firstName">
+          <span data-automation-id="formLabel">Given Name*</span>
+          <input
+            id="name--legalName--firstName"
+            data-automation-id="legalNameSection_firstName"
+            type="text"
+            value="LOVELACE"
+            required
+          >
+        </div>
+
+        <div data-automation-id="formField-lastName">
+          <label for="name--legalName--lastName">Family Name*</label>
+          <input
+            id="name--legalName--lastName"
+            data-automation-id="legalNameSection_lastName"
+            type="text"
+            value="ADA"
+            required
+          >
+        </div>
+
+        <div data-automation-id="formField-fullName">
+          <label for="name--legalName--fullName">Full Name (Legal Name)</label>
+          <input
+            id="name--legalName--fullName"
+            data-automation-id="legalNameSection_fullName"
+            type="text"
+            value="LOVELACE ADA"
+          >
+        </div>
+      </div>
+
+      <div data-automation-id="formField-email">
+        <label for="wd:email:0">Email Address *</label>
+        <input id="wd:email:0" data-automation-id="email" name="email" type="email" required>
+      </div>
+
+      <div data-automation-id="formField-school">
+        <label for="wd-school">University / School *</label>
+        <select id="wd-school" data-automation-id="schoolDropdown" name="school" required>
+          <option value="">Please select</option>
+          <option>National University of Singapore</option>
+          <option>Nanyang Technological University</option>
+          <option>Other</option>
+        </select>
+      </div>
+
+      <div data-automation-id="formField-sponsorship">
+        <span data-automation-id="formLabel">Will you now or in the future require sponsorship for employment visa status? *</span>
+        <select id="wd-sponsorship" data-automation-id="sponsorshipDropdown" name="sponsorship" required>
+          <option value="">Please select</option>
+          <option>Not sure</option>
+          <option>No</option>
+          <option>Yes</option>
+        </select>
+      </div>
+
+      <div data-automation-id="formField-whyCompany">
+        <label for="wd-why">Why do you want to work here? *</label>
+        <textarea id="wd-why" data-automation-id="whyCompanyInput" name="whyWorkHere" required></textarea>
+      </div>
+
+      <div class="actions">
+        <button type="submit" data-automation-id="submitButton">Submit</button>
+      </div>
+    </form>
+
+    <div id="wd-submitted">Workday application submitted (offline fixture).</div>
+  </main>
+
+  <script>
+    window.__submitClicks = 0;
+    const form = document.getElementById('workday-form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      window.__submitClicks += 1;
+      form.dataset.submitted = 'true';
+      document.getElementById('wd-submitted').style.display = 'block';
+    });
+  </script>
+</body>
+</html>
