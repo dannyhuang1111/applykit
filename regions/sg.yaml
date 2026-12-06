@@ -9,6 +9,16 @@ phone_country_keywords:
   - "+65"
   - "+ 65"
 
+date_format: "DD/MM/YYYY"
+address_format:
+  fields:
+    - "block_street"
+    - "unit"
+    - "postal_code"
+    - "country"
+  postal_code_pattern: "^\\d{6}$"
+  notes: "Singapore uses 6-digit postal codes and DD/MM/YYYY dates."
+
 work_authorization:
   pass_types:
     - id: "student_pass"
