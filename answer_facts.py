@@ -814,21 +814,87 @@ def _match_pass_option(opts: list[str], user_pass: dict, reg: dict) -> str | Non
     return None
 
 
+_REGION_PASS_CATEGORIES = {
+    "sg": {"sc_pr", "mom_passes"},
+    "tw": {"tw_work_auth"},
+    "us": {"us_work_auth"},
+    "uk": {"uk_work_auth"},
+    "eu": {"eu_work_auth"},
+}
+_ALL_PASS_CATEGORIES = {cat for cats in _REGION_PASS_CATEGORIES.values() for cat in cats}
+_REGION_ASK_CATEGORIES = {
+    "cpf",
+    "national_service",
+    "tw_id_military",
+    "tw_id_numbers",
+    "tw_military",
+    "tw_labor_health",
+    "tw_annual_salary_months",
+    "tw_roc_date",
+    "us_ssn_eeo",
+    "us_eeo",
+    "us_ssn_itin",
+    "us_clearance_itar",
+    "us_background_drug",
+    "uk_rtw_ni",
+    "uk_share_code",
+    "uk_ni_number",
+    "uk_dbs_check",
+    "uk_diversity_monitoring",
+    "eu_tax_id_iban",
+    "eu_national_id",
+    "eu_member_state_permit",
+}
+_WORK_AUTH_Q_RE = re.compile(
+    r"\b(citizen|citizenship|permanent resident|\bpr\b|sc/pr|work pass|pass type|"
+    r"immigration status|residency status|resident status|work authori[sz]ation|"
+    r"right to work)\b|"
+    r"\b(?:legally\s+)?authori[sz]ed\s+to\s+work\b|\beligible\s+to\s+work\b|"
+    r"合法工作|工作權",
+    re.I,
+)
+
+
 def _detect_asked_passes(ql: str, reg: dict) -> list[dict]:
     pass_types = (reg.get("work_authorization") or {}).get("pass_types") or []
     hits = []
     for pt in pass_types:
         if pt.get("id") in ("citizen", "pr"):
             continue
+        negs = pt.get("negated_patterns") or []
+        if negs and any(re.search(np, ql, re.I) for np in negs):
+            continue
         if any(re.search(pat, ql, re.I) for pat in (pt.get("option_patterns") or [])):
             hits.append(pt)
     return hits
 
 
-def _answer_sg_pass_yes_no(ql: str, user_pass: dict, reg: dict) -> str | None:
+def _answer_region_pass_yes_no(ql: str, user_pass: dict, reg: dict) -> str | None:
+    eff = str(reg.get("effective_region") or "_default").lower()
+    pass_types = (reg.get("work_authorization") or {}).get("pass_types") or []
     asked_passes = _detect_asked_passes(ql, reg)
-    asked_c = bool(re.search(r"\bcitizen|singaporean", ql))
-    asked_pr = bool(re.search(r"permanent resident|\bpr\b|sc\s*/\s*pr|\bspr\b", ql))
+
+    c_pats = [r"\bcitizen(?:ship)?\b"]
+    pr_pats = [r"permanent\s+resident", r"\bpr\b"]
+    if eff == "sg":
+        c_pats.append(r"\bsingaporean\b")
+        pr_pats.extend([r"sc\s*/\s*pr", r"\bspr\b"])
+    for pt in pass_types:
+        if pt.get("id") == "citizen":
+            c_pats.extend(pt.get("option_patterns") or [])
+        elif pt.get("id") == "pr":
+            for op in pt.get("option_patterns") or []:
+                if op != r"^\W*pr\b":
+                    pr_pats.append(op)
+
+    asked_c = any(re.search(p, ql, re.I) for p in c_pats)
+    asked_pr = any(re.search(p, ql, re.I) for p in pr_pats)
+    if eff == "uk" and re.search(r"pre[- ]?settled", ql, re.I) and not re.search(
+        r"\bilr\b|indefinite\s+leave|permanent\s+resident|\bpr\b|(?<!pre[- ])\bsettled\s*status\b",
+        re.sub(r"pre[- ]?settled(?:\s+status)?", "", ql, flags=re.I),
+        re.I,
+    ):
+        asked_pr = False
 
     # 若題目明確問是否持有特定 pass（如「若非公民/PR，是否持有 Student Pass？」），優先看特定 pass
     if asked_passes and (re.search(r"\b(hold|have|possess|valid|currently on)\b", ql) or not (asked_c or asked_pr)):
@@ -843,10 +909,22 @@ def _answer_sg_pass_yes_no(ql: str, user_pass: dict, reg: dict) -> str | None:
     if asked_passes:
         asked_ids = {p.get("id") for p in asked_passes}
         return "Yes" if user_pass.get("id") in asked_ids else "No"
-    if re.search(r"\bwork\s*pass\b", ql) and not re.search(r"authori[sz]ed|eligible|legally.*work|right to work", ql):
-        return "No" if user_pass.get("is_citizen_or_pr") else ("Yes" if user_pass.get("authorized_in_sg") else "No")
-    if re.search(r"authori[sz]ed|eligible|legally.*work|right to work", ql):
-        return "Yes" if user_pass.get("authorized_in_sg") else "No"
+
+    auth = user_pass.get("authorized_to_work")
+    if re.search(r"\bwork\s*pass\b", ql) and not re.search(
+        r"authori[sz]ed|eligible|legally.*work|right to work|合法工作|工作權", ql
+    ):
+        if user_pass.get("is_citizen_or_pr"):
+            return "No"
+        if auth is None:
+            return ASK_USER
+        return "Yes" if auth else "No"
+    if re.search(
+        r"authori[sz]ed|eligible|legally.*work|right to work|work\s+authori[sz]ation|合法工作|工作權", ql
+    ):
+        if auth is None:
+            return ASK_USER
+        return "Yes" if auth else "No"
     return None
 
 
@@ -959,34 +1037,36 @@ def rule_option(q: str, opts: list[str], region: str | None = None):
 
     yes, no = _yes(opts), _no(opts)
 
-    # 5. 新加坡工作許可／公民／PR／地區題目（非 _default 時依 sg.yaml 與 profile 判斷）
+    # 5. 各國工作許可／公民／PR／合法工作權／地區題目（非 _default 時依對應 regions/*.yaml 與 profile 判斷）
     if not is_default:
+        eff = str(reg.get("effective_region") or "_default").lower()
         cat = _match_region_specific_category(q, opts, reg)
-        if cat in ("cpf", "national_service"):
+        if cat in _REGION_ASK_CATEGORIES:
             return ASK_USER
         if cat == "sg_education":
             cur_lvl = _classify_degree_level(facts.get("學位", ""), reg)
             if not cur_lvl:
                 return ASK_USER
             if not re.search(r"bachelor|undergrad|master|postgrad", opts_l):
-                if cur_lvl == "diploma":
+                if eff == "sg" and cur_lvl == "diploma":
                     return _find_opt(opts, r"polytechnic|diploma") or NO_GUESS
                 return ASK_USER
+        if cat in _ALL_PASS_CATEGORIES and cat not in _REGION_PASS_CATEGORIES.get(eff, set()):
+            return ASK_USER
 
         is_pass_or_citizen_q = (
-            cat in ("sc_pr", "mom_passes")
-            or bool(re.search(
-                r"\b(citizen|citizenship|permanent resident|\bpr\b|sc/pr|work pass|pass type|"
-                r"immigration status|residency status|resident status)\b",
-                ql,
-            ))
+            cat in _REGION_PASS_CATEGORIES.get(eff, set())
+            or bool(_WORK_AUTH_Q_RE.search(ql))
+            or bool(_detect_asked_passes(ql, reg))
         )
-        if is_pass_or_citizen_q and not re.search(r"sponsorship|sponsor", ql):
+        if is_pass_or_citizen_q and not re.search(r"sponsorship|sponsor|協辦|協助申請", ql):
             user_pass = _resolve_user_pass(facts, reg)
             if user_pass is None:
                 return ASK_USER
             if yes and no and len(opts) <= 3:
-                ans = _answer_sg_pass_yes_no(ql, user_pass, reg)
+                ans = _answer_region_pass_yes_no(ql, user_pass, reg)
+                if ans == ASK_USER:
+                    return ASK_USER
                 if ans == "Yes":
                     return yes
                 if ans == "No":
@@ -998,6 +1078,10 @@ def rule_option(q: str, opts: list[str], region: str | None = None):
     if re.search(r"without (?:visa |work )?sponsorship", ql) and yes and no:
         can_work = facts.get("可否無需協辦即工作", "")
         if can_work == "Yes":
+            if not is_default:
+                user_pass = _resolve_user_pass(facts, reg)
+                if user_pass is not None and user_pass.get("authorized_to_work") in (False, None):
+                    return ASK_USER
             return yes
         if can_work == "No":
             return no
@@ -1133,7 +1217,7 @@ def rule_text(q: str, region: str | None = None):
     facts = _get_facts()
     reg = load_region(region)
     is_default = bool(reg.get("is_default", True))
-    is_question = "?" in q or bool(re.match(r"\s*(are|do|did|have|has|will|would|can|could|is|i am|i confirm)\b", ql))
+    is_question = "?" in q or "？" in q or bool(re.match(r"\s*(are|do|did|have|has|will|would|can|could|is|i am|i confirm)\b", ql))
 
     # 1. 姓名規則（先於證件號檢查，確保 Name as per NRIC/FIN 回全名）
     if any(k in ql for k in ["given name", "first name", "given name(s)"]) or ("western script" in ql and "given" in ql):
@@ -1185,20 +1269,25 @@ def rule_text(q: str, region: str | None = None):
         if expected_full:
             return expected_full, "個人檔案(期望月薪)"
 
-    # 7. 新加坡工作許可／公民／PR 文字或是非題（非 _default 時依 sg.yaml 與 profile 判斷）
+    # 7. 各國工作許可／公民／PR／合法工作權文字或是非題（非 _default 時依對應 regions/*.yaml 與 profile 判斷）
     if not is_default:
+        eff = str(reg.get("effective_region") or "_default").lower()
         cat = _match_region_specific_category(q, None, reg)
-        if cat in ("cpf", "national_service", "sg_education"):
+        if cat in _REGION_ASK_CATEGORIES or cat == "sg_education":
             return ASK_USER, f"地區專屬題目（{cat}）需使用者確認"
-        if cat in ("sc_pr", "mom_passes") or re.search(r"\b(work pass|pass type|immigration status|residency status|resident status)\b", ql):
-            if re.search(r"sponsorship|sponsor", ql):
+        if cat in _ALL_PASS_CATEGORIES and cat not in _REGION_PASS_CATEGORIES.get(eff, set()):
+            return ASK_USER, f"跨地區工作許可題目（{cat}）需使用者確認"
+        if cat in _REGION_PASS_CATEGORIES.get(eff, set()) or _WORK_AUTH_Q_RE.search(ql) or _detect_asked_passes(ql, reg):
+            if re.search(r"sponsorship|sponsor|協辦|協助申請", ql):
                 pass  # 交由下方 sponsorship 規則處理
             else:
                 user_pass = _resolve_user_pass(facts, reg)
                 if user_pass is None:
                     return ASK_USER, "未設定工作許可身分，需使用者確認"
                 if is_question:
-                    ans = _answer_sg_pass_yes_no(ql, user_pass, reg)
+                    ans = _answer_region_pass_yes_no(ql, user_pass, reg)
+                    if ans == ASK_USER:
+                        return ASK_USER, f"工作許可授權需使用者確認({user_pass.get('label')})"
                     if ans is not None:
                         return ans, f"個人檔案({user_pass.get('label')})"
                 status = facts.get("工作許可身分", "")
@@ -1209,6 +1298,12 @@ def rule_text(q: str, region: str | None = None):
     # 8. 工作簽證 sponsorship（跨地區通用，依 profile 判斷）
     if re.search(r"without (?:visa |work )?sponsorship", ql):
         can_work = facts.get("可否無需協辦即工作", "")
+        if can_work == "Yes":
+            if not is_default:
+                user_pass = _resolve_user_pass(facts, reg)
+                if user_pass is not None and user_pass.get("authorized_to_work") in (False, None):
+                    return ASK_USER, f"工作許可授權受限({user_pass.get('label')})，需使用者確認"
+            return can_work, "個人檔案(可否無需協辦即工作)"
         return (can_work, "個人檔案(可否無需協辦即工作)") if can_work else (ASK_USER, "未設定無需協辦工作資格")
     if re.search(r"\b(?:require|need)\b.{0,30}\bsponsorship\b|\b(?:require|need)\s+(?:a\s+)?(?:visa|immigration)\b|\bvisa sponsorship\b", ql):
         needs = facts.get("需要雇主協辦工作許可", "")

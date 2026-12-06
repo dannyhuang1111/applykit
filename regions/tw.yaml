@@ -24,23 +24,37 @@ address_format:
 
 work_authorization:
   pass_types:
-    - id: "dependant_student_permit"
-      label: "Dependant / Student Work Permit (依親居留 / 學生工作許可)"
+    - id: "student_work_permit"
+      label: "Student Work Permit (學生工作許可 / 僑外生工作許可)"
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_tw: true
+      # 學生工作許可受限於在學與工時上限（學期中每週 20 小時），不可高估為無條件正職授權
+      authorized_to_work: null
       profile_patterns:
-        - "依親居留"
         - "學生工作許可"
         - "僑外生工作許可"
         - "student\\s*work\\s*permit"
+        - "student\\s*(?:arc|permit)"
+        - "外國學生"
+        - "留學生"
+      option_patterns:
+        - "學生工作許可"
+        - "僑外生工作許可"
+        - "student\\s*work\\s*permit"
+
+    - id: "dependant_arc"
+      label: "Dependant ARC (依親居留)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      # 依親居留是否免工作許可取決於依親對象身分，需使用者本人確認
+      authorized_to_work: null
+      profile_patterns:
+        - "依親居留"
         - "depend[ae]nt\\s*(?:resident|arc|permit)"
       option_patterns:
         - "依親居留"
-        - "學生工作許可"
-        - "僑外生工作許可"
-        - "student\\s*work\\s*permit"
         - "depend[ae]nt\\s*(?:resident|arc|permit)"
 
     - id: "gold_card"
@@ -48,7 +62,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_tw: true
+      authorized_to_work: true
       profile_patterns:
         - "就業金卡"
         - "employment\\s*gold\\s*card"
@@ -63,7 +77,7 @@ work_authorization:
       is_citizen: false
       is_pr: true
       is_citizen_or_pr: true
-      authorized_in_tw: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:taiwan\\s+)?(?:pr|permanent\\s+resident|aprc)\\b"
         - "非永久居留"
@@ -86,15 +100,17 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_tw: true
+      authorized_to_work: true
       negated_patterns:
         - "永久居留"
         - "\\baprc\\b"
         - "就業金卡"
         - "gold\\s*card"
         - "依親"
-        - "學生工作許可"
+        - "學生"
+        - "student"
         - "僑外生"
+        - "無工作許可"
       profile_patterns:
         - "外僑居留"
         - "工作許可"
@@ -115,7 +131,7 @@ work_authorization:
       is_citizen: true
       is_pr: false
       is_citizen_or_pr: true
-      authorized_in_tw: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:taiwan|taiwanese|roc)?\\s*(?:citizen|national)\\b"
         - "非(?:台灣|臺灣|中華民國)?(?:公民|國民)"
@@ -359,5 +375,5 @@ region_specific_patterns:
   tw_roc_date:
     question_patterns:
       - "民國年"
-      - "中華民國.*年"
+      - "中華民國\\s*(?:\\d+\\s*年|紀年)"
     option_patterns: []

@@ -23,7 +23,8 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_eu: true
+      # 歐盟各國學生居留多有年度/每週工時限制，不可高估為無條件一般工作授權
+      authorized_to_work: null
       profile_patterns:
         - "student\\s*(?:residence\\s*)?permit"
         - "student\\s*visa"
@@ -36,7 +37,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_eu: true
+      authorized_to_work: true
       profile_patterns:
         - "(?:eu\\s*)?blue\\s*card"
         - "blaue\\s*karte"
@@ -51,7 +52,7 @@ work_authorization:
       is_citizen: false
       is_pr: true
       is_citizen_or_pr: true
-      authorized_in_eu: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:eu\\s+)?(?:pr|permanent\\s+resident|long[- ]?term\\s+residen)\\b"
         - "citizen\\s*/\\s*(?:pr|permanent\\s+resident)\\b"
@@ -71,7 +72,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_eu: true
+      authorized_to_work: true
       negated_patterns:
         - "student"
         - "blue\\s*card"
@@ -93,7 +94,7 @@ work_authorization:
       is_citizen: true
       is_pr: false
       is_citizen_or_pr: true
-      authorized_in_eu: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:an?\\s+)?)(?:eu(?:/eea)?|eea|swiss|european)?\\s*citizen\\b"
       profile_patterns:

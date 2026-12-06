@@ -26,7 +26,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "student'?s?\\s*pass"
         - "\\bstp\\b"
@@ -39,7 +39,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bemployment\\s*pass\\b"
         - "\\bep\\b"
@@ -52,7 +52,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bs\\s*pass\\b"
         - "\\bs-pass\\b"
@@ -65,7 +65,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bwork\\s*permit\\b"
         - "\\bwp\\b"
@@ -77,7 +77,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "depend[ae]nt'?s?\\s*pass"
         - "\\bdp\\b"
@@ -89,7 +89,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bltvp\\+?\\b"
         - "long[- ]term\\s*visit\\s*pass"
@@ -102,7 +102,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_sg: true
+      authorized_to_work: true
       profile_patterns:
         - "training\\s*employment\\s*pass"
         - "\\btep\\b"
@@ -115,7 +115,7 @@ work_authorization:
       is_citizen: true
       is_pr: false
       is_citizen_or_pr: true
-      authorized_in_sg: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:singapore\\s+)?citizen\\b"
       profile_patterns:
@@ -133,7 +133,7 @@ work_authorization:
       is_citizen: false
       is_pr: true
       is_citizen_or_pr: true
-      authorized_in_sg: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:singapore\\s+)?(?:pr|permanent\\s+resident)\\b"
         - "citizen\\s*/\\s*pr\\b"

@@ -30,7 +30,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_uk: true
+      authorized_to_work: true
       profile_patterns:
         - "pre[- ]?settled(?:\\s+status)?"
       option_patterns:
@@ -41,7 +41,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_uk: true
+      authorized_to_work: true
       profile_patterns:
         - "skilled\\s+worker(?:\\s+visa)?"
         - "\\btier\\s*2\\b"
@@ -54,7 +54,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_uk: true
+      authorized_to_work: true
       profile_patterns:
         - "graduate\\s*(?:visa|route)"
         - "\\bpsw\\b"
@@ -67,7 +67,8 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_uk: true
+      # 英國學生簽證受學期工時上限（多為 20 小時/週）且不得直接從事長期正職，需使用者本人確認
+      authorized_to_work: null
       profile_patterns:
         - "\\bstudent\\s*(?:visa|route)\\b"
         - "\\btier\\s*4\\b"
@@ -80,7 +81,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_uk: true
+      authorized_to_work: true
       profile_patterns:
         - "youth\\s+mobility(?:\\s+scheme|\\s+visa)?"
         - "\\btier\\s*5\\b"
@@ -95,7 +96,7 @@ work_authorization:
       is_citizen: true
       is_pr: false
       is_citizen_or_pr: true
-      authorized_in_uk: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:british|uk|u\\.k\\.)?\\s*citizen\\b"
       profile_patterns:
@@ -114,7 +115,7 @@ work_authorization:
       is_citizen: false
       is_pr: true
       is_citizen_or_pr: true
-      authorized_in_uk: true
+      authorized_to_work: true
       negated_patterns:
         - "pre[- ]?settled"
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:uk\\s+)?(?:pr|permanent\\s+resident|ilr|settled)\\b"

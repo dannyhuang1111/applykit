@@ -30,26 +30,42 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       profile_patterns:
-        - "\\bf-?1\\s*(?:opt|cpt|student)?\\b"
+        - "\\bf-?1\\s*(?:stem\\s*)?(?:opt|cpt)\\b"
+        - "\\bstem\\s*opt\\b"
         - "\\bopt\\b"
         - "\\bcpt\\b"
-        - "stem\\s*opt"
       option_patterns:
         - "\\bf-?1\\s*(?:opt|cpt)\\b"
-        - "\\bf-?1\\b"
         - "\\bopt\\s*/\\s*cpt\\b"
         - "\\bopt\\b"
         - "\\bcpt\\b"
+
+    - id: "f1_student"
+      label: "F-1 Student (No OPT/CPT)"
+      is_citizen: false
+      is_pr: false
+      is_citizen_or_pr: false
+      # 單純持 F-1 而尚未取得 OPT/CPT 時，不具一般美國工作授權
+      authorized_to_work: false
+      negated_patterns:
+        - "\\bopt\\b"
+        - "\\bcpt\\b"
+      profile_patterns:
+        - "\\bf-?1\\s*(?:student|visa|status)?\\b"
+        - "\\bf-?1\\b"
+      option_patterns:
+        - "\\bf-?1\\s*(?:student|visa)\\b"
         - "student\\s*visa"
+        - "^\\W*f-?1\\b"
 
     - id: "h1b"
       label: "H-1B"
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bh-?1b\\b"
       option_patterns:
@@ -60,7 +76,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       profile_patterns:
         - "\\btn\\s*(?:visa|status)?\\b"
       option_patterns:
@@ -72,7 +88,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bl-?1[ab]?\\b"
       option_patterns:
@@ -83,7 +99,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       profile_patterns:
         - "\\bo-?1[ab]?\\b"
       option_patterns:
@@ -94,7 +110,7 @@ work_authorization:
       is_citizen: false
       is_pr: false
       is_citizen_or_pr: false
-      authorized_in_us: true
+      authorized_to_work: true
       negated_patterns:
         - "\\bf-?1\\b"
         - "\\bopt\\b"
@@ -111,7 +127,7 @@ work_authorization:
       is_citizen: true
       is_pr: false
       is_citizen_or_pr: true
-      authorized_in_us: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:u\\.?s\\.?\\s+|united\\s+states\\s+)?citizen\\b"
         - "\\bnon[- ]?resident\\b"
@@ -129,7 +145,7 @@ work_authorization:
       is_citizen: false
       is_pr: true
       is_citizen_or_pr: true
-      authorized_in_us: true
+      authorized_to_work: true
       negated_patterns:
         - "\\b(?:non[- ]?|not\\s+(?:a\\s+)?)(?:u\\.?s\\.?\\s+)?(?:pr|permanent\\s+resident|green\\s+card)\\b"
         - "citizen\\s*/\\s*(?:pr|permanent\\s+resident|green\\s+card)\\b"
