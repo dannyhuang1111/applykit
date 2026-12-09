@@ -7,8 +7,8 @@
 # ============================================================
 
 identity:
-  first_name: ""            # 護照上的名，例：Jen-Chien
-  last_name: ""             # 護照上的姓，例：Huang
+  first_name: ""            # 護照上的名，例：Ada
+  last_name: ""             # 護照上的姓，例：Lovelace
   preferred_name: ""        # 表單叫 Preferred name 時用，留空就用 first_name
   email: ""                 # 專門收求職信的信箱，建議跟日常信箱分開
   phone: ""                 # 含國碼，例：+65 9123 4567   # pii-gate: allow
